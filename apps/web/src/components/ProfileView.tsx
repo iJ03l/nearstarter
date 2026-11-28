@@ -1,12 +1,26 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { Flame, Check, X, MessageCircle, Award, Play, Save, Copy, KeyRound } from "lucide-react";
+import {
+  Flame,
+  Check,
+  X,
+  MessageCircle,
+  Award,
+  Play,
+  Save,
+  Copy,
+  KeyRound,
+  Download,
+  Upload,
+} from "lucide-react";
 import type { Project, UserProfile } from "@/lib/types";
 import {
+  exportJudgeBackup,
   fetchProfile,
   formatShortHexAccount,
   getOrCreateJudgeIdentity,
+  importJudgeBackup,
   updateProfile,
 } from "@/lib/api";
 import { levelFromXP, scoreColor } from "@/lib/format";
@@ -29,6 +43,12 @@ export function ProfileView({ onJumpToProject, onProfileUpdated }: ProfileViewPr
   const [saving, setSaving] = useState(false);
   const [savedMsg, setSavedMsg] = useState("");
 
+  const [showImport, setShowImport] = useState(false);
+  const [importInput, setImportInput] = useState("");
+  const [importErr, setImportErr] = useState("");
+  const [importSuccess, setImportSuccess] = useState("");
+  const [exportedMsg, setExportedMsg] = useState("");
+
   useEffect(() => {
     const id = getOrCreateJudgeIdentity();
     setHexAccount(id.userId);
@@ -49,6 +69,45 @@ export function ProfileView({ onJumpToProject, onProfileUpdated }: ProfileViewPr
     void navigator.clipboard.writeText(hexAccount);
     setCopiedHex(true);
     setTimeout(() => setCopiedHex(false), 1800);
+  };
+
+  const handleExport = () => {
+    const backupJson = exportJudgeBackup();
+    if (navigator.clipboard) {
+      void navigator.clipboard.writeText(backupJson);
+      setExportedMsg("Copied JSON!");
+      setTimeout(() => setExportedMsg(""), 2000);
+    }
+  };
+
+  const handleImportSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setImportErr("");
+    setImportSuccess("");
+    const result = importJudgeBackup(importInput);
+    if (!result.success || !result.accountId) {
+      setImportErr(result.error || "Invalid 64-character hex NEAR account or backup JSON format.");
+      return;
+    }
+    const currentIdentity = getOrCreateJudgeIdentity();
+    setHexAccount(currentIdentity.userId);
+    setHandleInput(currentIdentity.handle);
+    setImportSuccess("Account restored!");
+    try {
+      const res = await fetchProfile();
+      setProfile(res.profile);
+      setVoted(res.votedProjects);
+      setHandleInput(res.profile.handle);
+      setColor(res.profile.avatarColor || "#58CC02");
+      onProfileUpdated(res.profile);
+      setTimeout(() => {
+        setShowImport(false);
+        setImportSuccess("");
+        setImportInput("");
+      }, 1500);
+    } catch {
+      // Identity was set in localStorage anyway
+    }
   };
 
   const handleSave = async (e: React.FormEvent) => {
@@ -205,6 +264,90 @@ export function ProfileView({ onJumpToProject, onProfileUpdated }: ProfileViewPr
               </button>
             </div>
           </form>
+
+          {/* Export & Import Identity Section */}
+          <div className="mt-5 border-t border-[#20323C] pt-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#9EB3BF]">
+                  Account Backup & Import
+                </p>
+                <p className="text-[11.5px] font-semibold text-[#6C8493]">
+                  Transfer your votes, streak, and XP between devices or wallets
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleExport}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-xl border-2 border-[#2A3E49] bg-[#0E171D] px-3 text-[12px] font-extrabold text-[#9EB3BF] transition hover:border-[#58CC02] hover:text-white"
+                  title="Export account JSON backup to clipboard"
+                >
+                  <Download className="size-3.5" />
+                  <span>{exportedMsg || "Export Backup"}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowImport(!showImport)}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-xl border-2 border-[#2A3E49] bg-[#0E171D] px-3 text-[12px] font-extrabold text-[#9EB3BF] transition hover:border-[#1CB0F6] hover:text-white"
+                >
+                  <Upload className="size-3.5" />
+                  <span>Import</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Import Expandable Input */}
+            {showImport && (
+              <form onSubmit={handleImportSubmit} className="mt-3 space-y-2 rounded-2xl border-2 border-[#2A3E49] bg-[#0E171D] p-3">
+                <p className="text-[11px] font-bold text-[#A5BAC6]">
+                  Paste your 64-character NEAR hex account or exported backup JSON:
+                </p>
+                <textarea
+                  value={importInput}
+                  onChange={(e) => {
+                    setImportInput(e.target.value);
+                    setImportErr("");
+                  }}
+                  rows={2}
+                  placeholder="e.g. 7c3f8e... or { &quot;nearAccountId&quot;: &quot;...&quot; }"
+                  className="font-mono-code w-full rounded-xl border-2 border-[#2A3E49] bg-[#131F24] p-2.5 text-[12px] font-bold text-white placeholder:text-[#526976] focus:border-[#1CB0F6] focus:outline-none"
+                />
+                {importErr && (
+                  <p className="text-[11px] font-extrabold text-[#FF4B4B]">{importErr}</p>
+                )}
+                {importSuccess && (
+                  <p className="text-[11px] font-extrabold text-[#58CC02]">{importSuccess}</p>
+                )}
+                <div className="flex justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowImport(false);
+                      setImportErr("");
+                    }}
+                    className="h-8 rounded-xl border border-[#2A3E49] px-3 text-[11.5px] font-bold text-[#7A919E]"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    className="btn-duo btn-duo-blue h-8 px-4 text-[11.5px]"
+                  >
+                    Restore Account
+                  </button>
+                </div>
+              </form>
+            )}
+
+            {/* Zero Gas Sponsorship Notice */}
+            <div className="mt-3 rounded-xl bg-[#58CC02]/8 border border-[#58CC02]/25 p-2.5 flex items-start gap-2">
+              <span className="text-sm">⚡</span>
+              <p className="text-[11px] font-semibold text-[#A5BAC6] leading-relaxed">
+                <strong className="text-white">Zero Gas Needed:</strong> Your 64-character account is a native NEAR implicit account. Nearstarter manages all voting, streaks, and comments gaslessly on our high-speed edge layer—no crypto balance or sponsor transaction required to participate.
+              </p>
+            </div>
+          </div>
         </div>
 
         {/* Voted Projects History */}

@@ -73,6 +73,57 @@ export function saveLocalHandle(handle: string): void {
   }
 }
 
+export function exportJudgeBackup(): string {
+  if (typeof window === "undefined") return "{}";
+  const { userId, handle } = getOrCreateJudgeIdentity();
+  return JSON.stringify(
+    {
+      app: "nearstarter",
+      nearAccountId: userId,
+      handle,
+      exportedAt: new Date().toISOString(),
+    },
+    null,
+    2
+  );
+}
+
+export function importJudgeBackup(raw: string): { success: boolean; accountId?: string; error?: string } {
+  if (typeof window === "undefined") return { success: false, error: "Window unavailable" };
+  const trimmed = raw.trim();
+  let accountId = "";
+  let handle = "";
+
+  if (RE_HEX_64.test(trimmed.toLowerCase())) {
+    accountId = trimmed.toLowerCase();
+  } else {
+    try {
+      const parsed = JSON.parse(trimmed);
+      if (parsed.nearAccountId && RE_HEX_64.test(String(parsed.nearAccountId).toLowerCase())) {
+        accountId = String(parsed.nearAccountId).toLowerCase();
+        handle = typeof parsed.handle === "string" ? parsed.handle.trim() : "";
+      }
+    } catch {
+      // invalid json
+    }
+  }
+
+  if (!accountId) {
+    return {
+      success: false,
+      error: "Invalid format: enter a 64-char hex NEAR account or a valid Nearstarter backup JSON.",
+    };
+  }
+
+  window.localStorage.setItem(NEAR_ACCOUNT_KEY, accountId);
+  if (handle) {
+    window.localStorage.setItem(USER_HANDLE_KEY, handle);
+  } else {
+    window.localStorage.setItem(USER_HANDLE_KEY, formatShortHexAccount(accountId));
+  }
+  return { success: true, accountId };
+}
+
 function buildIdentityHeaders(base?: HeadersInit): Headers {
   const { userId, handle } = getOrCreateJudgeIdentity();
   const headers = new Headers(base);
