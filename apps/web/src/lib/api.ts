@@ -292,3 +292,13 @@ export async function updateProfile(handle: string, avatarColor: string): Promis
     body: JSON.stringify({ handle, avatarColor }),
   });
 }
+
+export async function pingVisitors(): Promise<import("./types").VisitorStats> {
+  return apiFetch<import("./types").VisitorStats>("/visitors/ping", {
+    method: "POST",
+  });
+}
+
+export async function fetchVisitors(): Promise<import("./types").VisitorStats> {
+  return apiFetch<import("./types").VisitorStats>("/visitors");
+}

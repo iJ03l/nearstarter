@@ -2,6 +2,8 @@ package server
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -78,6 +80,8 @@ func (a *API) registerRoutes() {
 	a.mux.HandleFunc("POST /api/engagement", a.handleEngagement)
 	a.mux.HandleFunc("GET /api/profile", a.handleGetProfile)
 	a.mux.HandleFunc("PATCH /api/profile", a.handleUpdateProfile)
+	a.mux.HandleFunc("GET /api/visitors", a.handleGetVisitors)
+	a.mux.HandleFunc("POST /api/visitors/ping", a.handlePingVisitors)
 	a.mux.HandleFunc("POST /api/admin/judgements", a.handleUploadJudgements)
 	a.mux.HandleFunc("POST /api/admin/sync", a.handleAdminSync)
 }
@@ -618,6 +622,37 @@ func (a *API) handleUpdateProfile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"profile": profile})
+}
+
+func (a *API) handleGetVisitors(w http.ResponseWriter, r *http.Request) {
+	stats, err := a.store.GetVisitorStats(r.Context())
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, stats)
+}
+
+func (a *API) handlePingVisitors(w http.ResponseWriter, r *http.Request) {
+	visitorID := getUserID(r)
+	if visitorID == "guest-viewer" {
+		ip := strings.TrimSpace(r.Header.Get("CF-Connecting-IP"))
+		if ip == "" {
+			ip = strings.TrimSpace(r.Header.Get("X-Forwarded-For"))
+		}
+		if ip == "" {
+			ip = r.RemoteAddr
+		}
+		ua := r.Header.Get("User-Agent")
+		sum := sha256.Sum256([]byte(ip + "|" + ua))
+		visitorID = "anon_" + hex.EncodeToString(sum[:12])
+	}
+	stats, err := a.store.RecordVisitorPing(r.Context(), visitorID)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, stats)
 }
 
 // handleUploadJudgements ingests offline-computed AI Judge verdicts uploaded by the organizers.

@@ -43,6 +43,8 @@ type Store interface {
 	GetOrCreateUserProfile(ctx context.Context, userID, handle string) (*UserProfile, error)
 	UpdateUserHandle(ctx context.Context, userID, handle, color string) (*UserProfile, error)
 	GetUserActivity(ctx context.Context, userID string, limit int) ([]Project, error)
+	RecordVisitorPing(ctx context.Context, visitorID string) (*VisitorStats, error)
+	GetVisitorStats(ctx context.Context) (*VisitorStats, error)
 }
 
 // SQLiteStore implements Store using database/sql backed by either pure-Go SQLite locally or native Cloudflare D1 in Workers.
@@ -1196,6 +1198,37 @@ func (s *SQLiteStore) SaveProjectMedia(ctx context.Context, m *ProjectMedia) err
 		m.DurationMS, m.Width, m.Height, m.ResolvedAt,
 	)
 	return err
+}
+
+const activeVisitorWindowSec = 180
+
+func (s *SQLiteStore) RecordVisitorPing(ctx context.Context, visitorID string) (*VisitorStats, error) {
+	now := time.Now().UTC().Unix()
+	if visitorID != "" && visitorID != "guest-viewer" {
+		if _, err := s.db.ExecContext(ctx, `
+			INSERT INTO visitor_sessions (visitor_id, first_seen_at, last_seen_at)
+			VALUES (?, ?, ?)
+			ON CONFLICT(visitor_id) DO UPDATE SET last_seen_at = excluded.last_seen_at
+		`, visitorID, now, now); err != nil {
+			return nil, err
+		}
+	}
+	return s.GetVisitorStats(ctx)
+}
+
+func (s *SQLiteStore) GetVisitorStats(ctx context.Context) (*VisitorStats, error) {
+	cutoff := time.Now().UTC().Unix() - activeVisitorWindowSec
+	var stats VisitorStats
+	stats.WindowSeconds = activeVisitorWindowSec
+	if err := s.db.QueryRowContext(ctx, `
+		SELECT
+			COUNT(*),
+			COALESCE(SUM(CASE WHEN last_seen_at >= ? THEN 1 ELSE 0 END), 0)
+		FROM visitor_sessions
+	`, cutoff).Scan(&stats.AllTimeVisitors, &stats.CurrentVisitors); err != nil {
+		return nil, err
+	}
+	return &stats, nil
 }
 
 func marshalOr(v any, fallback string) string {

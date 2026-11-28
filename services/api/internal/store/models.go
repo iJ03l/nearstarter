@@ -198,3 +198,10 @@ type UserSignalSummary struct {
 	DisputeBias     float64           // >0 means user engages heavily with disputed projects
 	TotalEvents     int
 }
+
+// VisitorStats tracks total unique all-time visitors and currently active online visitors.
+type VisitorStats struct {
+	AllTimeVisitors int `json:"allTimeVisitors"`
+	CurrentVisitors int `json:"currentVisitors"`
+	WindowSeconds   int `json:"windowSeconds"`
+}

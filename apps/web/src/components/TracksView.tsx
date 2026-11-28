@@ -24,7 +24,7 @@ export function TracksView({
   }, [stats]);
 
   return (
-    <div className="no-scrollbar h-full w-full overflow-y-auto px-4 pb-24 pt-16 md:px-8 md:pb-12 md:pt-16">
+    <div className="no-scrollbar h-full w-full overflow-y-auto px-4 pb-24 pt-[78px] md:px-8 md:pb-12 md:pt-16">
       <div className="mx-auto max-w-[960px] space-y-6">
         {/* Header */}
         <div className="rounded-3xl border-2 border-[#2A3E49] bg-[#131F24] p-5 sm:p-6">

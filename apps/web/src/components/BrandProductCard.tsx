@@ -11,6 +11,8 @@ import {
   Scale,
   CheckCircle2,
   Users,
+  Coins,
+  ExternalLink,
 } from "lucide-react";
 import type { UserProfile } from "@/lib/types";
 import {
@@ -28,10 +30,13 @@ interface BrandProductCardProps {
   onOpenCommunity: () => void;
 }
 
+const TOKEN_CA = "starter.nearlytrade.near";
+const TOKEN_URL = "https://nearly.trade/starter.nearlytrade.near";
+
 /**
  * High-craft Brand & Product Showcase Card (Card #0 at the top of the TikTok FYP).
- * Introduces nearstarter, displays the visitor's 64-char hex NEAR account
- * with instant inline rename, and ensures zero video plays until the viewer scrolls into Reel #1.
+ * Introduces nearstarter, displays the token & CA (starter.nearlytrade.near),
+ * the visitor's 64-char hex NEAR account, and keeps videos paused until Reel #1.
  */
 export function BrandProductCard({
   totalProjects,
@@ -48,6 +53,7 @@ export function BrandProductCard({
   const [nameInput, setNameInput] = useState("");
   const [saving, setSaving] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [copiedCA, setCopiedCA] = useState(false);
 
   useEffect(() => {
     const id = getOrCreateJudgeIdentity();
@@ -60,6 +66,13 @@ export function BrandProductCard({
     void navigator.clipboard.writeText(identity.userId);
     setCopied(true);
     setTimeout(() => setCopied(false), 1800);
+  };
+
+  const handleCopyCA = () => {
+    if (!navigator.clipboard) return;
+    void navigator.clipboard.writeText(TOKEN_CA);
+    setCopiedCA(true);
+    setTimeout(() => setCopiedCA(false), 1800);
   };
 
   const handleSaveName = async (e: React.FormEvent) => {
@@ -83,7 +96,7 @@ export function BrandProductCard({
   return (
     <div className="relative flex h-full w-full items-center justify-center">
       <article
-        className="relative flex h-full w-full flex-col justify-between overflow-hidden bg-[#0B141A] px-4 pb-4 pt-14 sm:px-5 sm:pb-6 sm:pt-16 md:h-[calc(100dvh-28px)] md:max-h-[850px] md:w-full md:max-w-[468px] md:rounded-[28px] md:border-2 md:border-[#2A3E49] md:px-6 md:pb-6 md:pt-8 md:shadow-[0_24px_70px_-20px_rgba(0,0,0,0.8)]"
+        className="no-scrollbar relative flex h-full w-full flex-col justify-between gap-2 overflow-y-auto bg-[#0B141A] px-3.5 pb-3 pt-[74px] sm:px-5 sm:pb-5 sm:pt-[78px] md:h-[calc(100dvh-28px)] md:max-h-[850px] md:w-full md:max-w-[468px] md:rounded-[28px] md:border-2 md:border-[#2A3E49] md:px-6 md:pb-6 md:pt-7 md:shadow-[0_24px_70px_-20px_rgba(0,0,0,0.8)]"
         style={{
           backgroundImage:
             "radial-gradient(circle at 20% 10%, rgba(88,204,2,0.22), transparent 48%), radial-gradient(circle at 85% 85%, rgba(28,176,246,0.16), transparent 46%)",
@@ -91,18 +104,18 @@ export function BrandProductCard({
       >
         {/* Top Brand Lockup */}
         <div className="flex flex-col items-start">
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2.5 sm:gap-3">
             <NearstarterMark
-              size={46}
-              className="shrink-0 drop-shadow-[0_6px_18px_rgba(88,204,2,0.45)] sm:size-[52px]"
+              size={42}
+              className="shrink-0 drop-shadow-[0_6px_18px_rgba(88,204,2,0.45)] sm:size-[50px]"
             />
-            <div>
+            <div className="min-w-0">
               <div className="flex items-center gap-2">
-                <span className="font-display text-[26px] font-bold leading-none tracking-[-0.03em] text-[#58CC02] sm:text-[30px]">
+                <span className="font-display text-[24px] font-bold leading-none tracking-[-0.03em] text-[#58CC02] sm:text-[29px]">
                   nearstarter
                 </span>
               </div>
-              <span className="mt-1 inline-flex items-center gap-1 rounded-full border border-[#58CC02]/35 bg-[#58CC02]/12 px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-[0.12em] text-[#89E219]">
+              <span className="mt-1 inline-flex items-center gap-1 rounded-full border border-[#58CC02]/35 bg-[#58CC02]/12 px-2 py-0.5 text-[9.5px] font-extrabold uppercase tracking-[0.11em] text-[#89E219] sm:px-2.5 sm:text-[10px]">
                 <Sparkles className="size-2.5 text-[#FFC800]" />
                 NEAR Hackathon · {totalProjects.toLocaleString()} Ships
               </span>
@@ -110,51 +123,91 @@ export function BrandProductCard({
           </div>
 
           {/* Crisp Product Headline */}
-          <h1 className="mt-3.5 font-display text-[26px] font-bold leading-[1.08] tracking-[-0.02em] text-white sm:mt-5 sm:text-[32px]">
+          <h1 className="mt-2.5 font-display text-[23px] font-bold leading-[1.08] tracking-[-0.02em] text-white sm:mt-4 sm:text-[30px]">
             Judge the <span className="text-[#58CC02]">AI Judge.</span>
           </h1>
-          <p className="mt-1.5 text-[13px] font-semibold leading-snug text-[#A5BAC6] sm:mt-2 sm:text-[13.5px] sm:leading-relaxed">
+          <p className="mt-1 text-[12px] font-semibold leading-snug text-[#A5BAC6] sm:mt-1.5 sm:text-[13.5px] sm:leading-relaxed">
             Watch NEAR Hackathon demos like TikTok. Check each project&apos;s AI score and decide if
             the AI got it <strong className="text-[#89E219]">Right</strong> or{" "}
             <strong className="text-[#FF7A7A]">Wrong</strong>.
           </p>
 
           {/* 3 Visual Product Pillars */}
-          <div className="mt-3 grid w-full grid-cols-3 gap-2 sm:mt-4">
+          <div className="mt-2.5 grid w-full grid-cols-3 gap-1.5 sm:mt-3.5 sm:gap-2">
             <div className="rounded-2xl border-2 border-[#20323C] bg-[#131F24]/90 p-2 sm:p-2.5">
-              <Play className="size-4 text-[#58CC02]" strokeWidth={2.8} />
-              <p className="mt-1 text-[11.5px] font-extrabold text-white sm:text-[12px]">
+              <Play className="size-3.5 text-[#58CC02] sm:size-4" strokeWidth={2.8} />
+              <p className="mt-1 text-[11px] font-extrabold text-white sm:text-[12px]">
                 Watch Demos
               </p>
-              <p className="text-[10px] font-semibold text-[#879EA9] sm:text-[10.5px]">
+              <p className="text-[9.5px] font-semibold text-[#879EA9] sm:text-[10.5px]">
                 Playable 𝕏 reels
               </p>
             </div>
             <div className="rounded-2xl border-2 border-[#20323C] bg-[#131F24]/90 p-2 sm:p-2.5">
-              <Scale className="size-4 text-[#1CB0F6]" strokeWidth={2.6} />
-              <p className="mt-1 text-[11.5px] font-extrabold text-white sm:text-[12px]">
+              <Scale className="size-3.5 text-[#1CB0F6] sm:size-4" strokeWidth={2.6} />
+              <p className="mt-1 text-[11px] font-extrabold text-white sm:text-[12px]">
                 Check AI Score
               </p>
-              <p className="text-[10px] font-semibold text-[#879EA9] sm:text-[10.5px]">
+              <p className="text-[9.5px] font-semibold text-[#879EA9] sm:text-[10.5px]">
                 Rubric breakdown
               </p>
             </div>
             <div className="rounded-2xl border-2 border-[#20323C] bg-[#131F24]/90 p-2 sm:p-2.5">
-              <CheckCircle2 className="size-4 text-[#FFC800]" strokeWidth={2.6} />
-              <p className="mt-1 text-[11.5px] font-extrabold text-white sm:text-[12px]">
+              <CheckCircle2 className="size-3.5 text-[#FFC800] sm:size-4" strokeWidth={2.6} />
+              <p className="mt-1 text-[11px] font-extrabold text-white sm:text-[12px]">
                 Right or Wrong
               </p>
-              <p className="text-[10px] font-semibold text-[#879EA9] sm:text-[10.5px]">
+              <p className="text-[9.5px] font-semibold text-[#879EA9] sm:text-[10.5px]">
                 Crowd decides
               </p>
+            </div>
+          </div>
+
+          {/* Official Project Token & Contract Address Card */}
+          <div className="mt-2.5 flex w-full items-center justify-between gap-2 rounded-2xl border-2 border-[#00C77B]/35 bg-[#00C77B]/10 px-3 py-2 sm:mt-3 sm:px-3.5 sm:py-2.5">
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-1.5">
+                <Coins className="size-3.5 shrink-0 text-[#FFC800]" />
+                <span className="text-[9.5px] font-extrabold uppercase tracking-[0.11em] text-[#89E219]">
+                  Project Token & CA
+                </span>
+              </div>
+              <p className="mt-0.5 truncate font-mono-code text-[11.5px] font-bold text-white sm:text-[12.5px]">
+                {TOKEN_CA}
+              </p>
+            </div>
+
+            <div className="flex shrink-0 items-center gap-1.5">
+              <button
+                type="button"
+                onClick={handleCopyCA}
+                title={`Copy ${TOKEN_CA}`}
+                className="inline-flex h-8 items-center gap-1 rounded-xl border border-[#2A3E49] bg-[#0E171D] px-2.5 text-[11px] font-extrabold text-[#B8CBD5] transition hover:border-[#58CC02] hover:text-white"
+              >
+                {copiedCA ? (
+                  <Check className="size-3 text-[#58CC02]" />
+                ) : (
+                  <Copy className="size-3" />
+                )}
+                <span>{copiedCA ? "Copied" : "CA"}</span>
+              </button>
+              <a
+                href={TOKEN_URL}
+                target="_blank"
+                rel="noreferrer"
+                className="btn-duo btn-duo-gold h-8 gap-1 px-2.5 text-[11px]"
+              >
+                <span>nearly.trade</span>
+                <ExternalLink className="size-3" />
+              </a>
             </div>
           </div>
         </div>
 
         {/* Visitor's 64-Char Hex NEAR Account Card */}
-        <div className="my-2 rounded-2xl border-2 border-[#2A3E49] bg-[#131F24]/95 p-3 shadow-lg sm:my-3 sm:p-3.5">
+        <div className="rounded-2xl border-2 border-[#2A3E49] bg-[#131F24]/95 p-2.5 shadow-lg sm:p-3.5">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[10px] font-extrabold uppercase tracking-[0.12em] text-[#89E219]">
+            <span className="text-[9.5px] font-extrabold uppercase tracking-[0.12em] text-[#89E219] sm:text-[10px]">
               Your NEAR Account
             </span>
             <button
@@ -169,12 +222,12 @@ export function BrandProductCard({
           </div>
 
           {!editing ? (
-            <div className="mt-1.5 flex items-center justify-between gap-2 sm:mt-2">
+            <div className="mt-1 flex items-center justify-between gap-2 sm:mt-1.5">
               <div className="min-w-0">
-                <p className="truncate font-display text-[16px] font-bold text-white sm:text-[17px]">
+                <p className="truncate font-display text-[15px] font-bold text-white sm:text-[17px]">
                   {displayName}
                 </p>
-                <p className="text-[10.5px] font-semibold text-[#7A919E] sm:text-[11px]">
+                <p className="text-[10px] font-semibold text-[#7A919E] sm:text-[11px]">
                   Your hex ID · tap Name to customize
                 </p>
               </div>
@@ -191,7 +244,7 @@ export function BrandProductCard({
               </button>
             </div>
           ) : (
-            <form onSubmit={handleSaveName} className="mt-1.5 flex items-center gap-2 sm:mt-2">
+            <form onSubmit={handleSaveName} className="mt-1.5 flex items-center gap-2">
               <input
                 type="text"
                 value={nameInput}
@@ -213,17 +266,17 @@ export function BrandProductCard({
         </div>
 
         {/* Bottom Primary CTA: Scroll into Reel #1 */}
-        <div className="space-y-2">
+        <div className="space-y-1.5 sm:space-y-2">
           <button
             type="button"
             onClick={onStartWatching}
-            className="btn-duo btn-duo-green h-11 w-full gap-2 text-[14.5px] tracking-wide sm:h-12 sm:text-[15px]"
+            className="btn-duo btn-duo-green h-10 w-full gap-2 text-[14px] tracking-wide sm:h-12 sm:text-[15px]"
           >
             <span>Start Watching Demos</span>
             <ChevronDown className="size-5" strokeWidth={3} />
           </button>
 
-          <div className="flex items-center justify-between px-1 text-[11px] font-bold text-[#7A919E]">
+          <div className="flex items-center justify-between px-1 text-[10.5px] font-bold text-[#7A919E] sm:text-[11px]">
             <span>Swipe up to watch</span>
             <button
               type="button"

@@ -128,7 +128,7 @@ export function ProfileView({ onJumpToProject, onProfileUpdated }: ProfileViewPr
   const lvl = levelFromXP(profile?.xp ?? 0);
 
   return (
-    <div className="no-scrollbar h-full w-full overflow-y-auto px-4 pb-24 pt-16 md:px-8 md:pb-12 md:pt-16">
+    <div className="no-scrollbar h-full w-full overflow-y-auto px-4 pb-24 pt-[78px] md:px-8 md:pb-12 md:pt-16">
       <div className="mx-auto max-w-[780px] space-y-5">
         {/* Duolingo-style Judge Level & Streak Card */}
         <div className="rounded-3xl border-2 border-[#2A3E49] bg-[#131F24] p-5 sm:p-6">

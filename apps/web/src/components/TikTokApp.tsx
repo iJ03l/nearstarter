@@ -12,6 +12,7 @@ import {
   ChevronDown,
   Scale,
   X,
+  Eye,
 } from "lucide-react";
 import type {
   Project,
@@ -19,6 +20,7 @@ import type {
   TrackMeta,
   TrackStats,
   UserProfile,
+  VisitorStats,
 } from "@/lib/types";
 import {
   fetchFeed,
@@ -27,6 +29,7 @@ import {
   fetchTracks,
   formatShortHexAccount,
   getOrCreateJudgeIdentity,
+  pingVisitors,
   sendEngagement,
   submitHumanVerdict,
 } from "@/lib/api";
@@ -86,11 +89,12 @@ export function TikTokApp({ initialPinSlug = "" }: { initialPinSlug?: string }) 
   const [searchOpen, setSearchOpen] = useState<boolean>(false);
   const [shareProject, setShareProject] = useState<Project | null>(null);
 
-  // Metadata & judge profile
+  // Metadata, judge profile & live visitor stats
   const [tracks, setTracks] = useState<TrackMeta[]>([]);
   const [trackStats, setTrackStats] = useState<TrackStats[]>([]);
   const [grandCriteria, setGrandCriteria] = useState<TrackCriterionMeta[]>([]);
   const [profile, setProfile] = useState<UserProfile | null>(null);
+  const [visitors, setVisitors] = useState<VisitorStats | null>(null);
 
   // Optimistic voting, audio, visibility & toast feedback
   const [muted, setMuted] = useState<boolean>(true);
@@ -124,7 +128,7 @@ export function TikTokApp({ initialPinSlug = "" }: { initialPinSlug?: string }) 
     return () => document.removeEventListener("visibilitychange", onVis);
   }, []);
 
-  // Load hex NEAR account, tracks rubric metadata & judge profile once
+  // Load hex NEAR account, tracks rubric metadata, judge profile & live visitors
   useEffect(() => {
     const id = getOrCreateJudgeIdentity();
     setLocalHexId(id.userId);
@@ -140,6 +144,20 @@ export function TikTokApp({ initialPinSlug = "" }: { initialPinSlug?: string }) 
     void fetchProfile()
       .then((res) => setProfile(res.profile))
       .catch(() => {});
+
+    const beat = () => {
+      if (document.visibilityState === "hidden") return;
+      void pingVisitors()
+        .then((res) => setVisitors(res))
+        .catch(() => {});
+    };
+    beat();
+    const timer = window.setInterval(beat, 45_000);
+    window.addEventListener("focus", beat);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener("focus", beat);
+    };
   }, []);
 
   const feedMode: "fyp" | "community" | "disputed" =
@@ -644,74 +662,115 @@ export function TikTokApp({ initialPinSlug = "" }: { initialPinSlug?: string }) 
       {/* CENTER STAGE: FLOATING TIKTOK TOP TABS + SNAP FEED                    */}
       {/* ===================================================================== */}
       <main className="relative flex min-w-0 flex-1 flex-col overflow-hidden">
-        {/* FLOATING TOP HEADER: Ultra-clean TikTok Top Switcher ("Community" | "For You") */}
-        <header className="pointer-events-none absolute inset-x-0 top-0 z-30 flex items-center justify-between px-3 pt-2 md:justify-center md:pt-3">
-          {/* Mobile Left: Compact Track filter shortcut icon */}
-          <button
-            type="button"
-            onClick={() => setActiveTab("tracks")}
-            aria-label="Filter NEAR Tracks"
-            className="pointer-events-auto flex size-8 items-center justify-center rounded-full border border-white/15 bg-black/45 text-white backdrop-blur-md md:hidden"
-          >
-            {selectedTrack === "all" ? (
-              <Compass className="size-4 text-[#58CC02]" strokeWidth={2.5} />
-            ) : (
-              <span className="text-[13px]">{trackBySlug.get(selectedTrack)?.emoji || "🎯"}</span>
-            )}
-          </button>
+        {/* FLOATING TOP HEADER: Responsive Switcher + Live & All-Time Visitor HUD */}
+        <header
+          className={`pointer-events-none absolute inset-x-0 top-0 z-30 flex flex-col items-center gap-1.5 px-3 pt-2 md:pt-3 ${
+            drawer === "none"
+              ? "md:grid md:grid-cols-[1fr_auto_1fr] md:items-center md:gap-2 md:px-5"
+              : "md:px-4"
+          }`}
+        >
+          {/* Row 1 on Mobile (Centered Switcher + Optional Left Spacer on Desktop) */}
+          {drawer === "none" && <div className="hidden md:block" />}
 
-          {/* Center TikTok Top Tab Switcher: Community | For You */}
-          <div className="pointer-events-auto inline-flex items-center gap-0.5 rounded-full border border-white/15 bg-black/50 p-0.5 shadow-xl backdrop-blur-md sm:gap-1 sm:border-2 sm:border-[#2A3E49] sm:bg-[#0E171D]/85 sm:p-1">
+          <div className="flex w-full items-center justify-between md:w-auto md:justify-center">
+            {/* Mobile Left: Compact Track filter shortcut icon */}
             <button
               type="button"
-              onClick={() => {
-                setPinSlug("");
-                setActiveTab("community");
-              }}
-              className={`rounded-full px-3 py-1 font-display text-[12.5px] font-bold transition sm:px-3.5 sm:py-1.5 sm:text-[13.5px] ${
-                activeTab === "community"
-                  ? "bg-[#FFC800] text-[#291E00] shadow"
-                  : "text-[#D0E0E9] hover:text-white"
-              }`}
+              onClick={() => setActiveTab("tracks")}
+              aria-label="Filter NEAR Tracks"
+              className="pointer-events-auto flex size-8 shrink-0 items-center justify-center rounded-full border border-white/15 bg-black/45 text-white backdrop-blur-md md:hidden"
             >
-              👥 Community
+              {selectedTrack === "all" ? (
+                <Compass className="size-4 text-[#58CC02]" strokeWidth={2.5} />
+              ) : (
+                <span className="text-[13px]">{trackBySlug.get(selectedTrack)?.emoji || "🎯"}</span>
+              )}
             </button>
-            <button
-              type="button"
-              onClick={() => {
-                setPinSlug("");
-                setActiveTab("fyp");
-              }}
-              className={`rounded-full px-3 py-1 font-display text-[12.5px] font-bold transition sm:px-3.5 sm:py-1.5 sm:text-[13.5px] ${
-                activeTab === "fyp"
-                  ? "bg-[#58CC02] text-[#0B1C04] shadow"
-                  : "text-[#D0E0E9] hover:text-white"
-              }`}
-            >
-              ✨ For You
-            </button>
-            {selectedTrack !== "all" && isFeedView && (
+
+            {/* Center TikTok Top Tab Switcher: Community | For You */}
+            <div className="pointer-events-auto inline-flex items-center gap-0.5 rounded-full border border-white/15 bg-black/55 p-0.5 shadow-xl backdrop-blur-md sm:gap-1 sm:border-2 sm:border-[#2A3E49] sm:bg-[#0E171D]/85 sm:p-1">
               <button
                 type="button"
-                onClick={() => setSelectedTrack("all")}
-                className="inline-flex items-center gap-1 rounded-full bg-[#1CB0F6]/20 px-2 py-1 text-[10.5px] font-extrabold text-[#7AD9FF] hover:bg-[#1CB0F6]/35"
-                title="Clear track filter"
+                onClick={() => {
+                  setPinSlug("");
+                  setActiveTab("community");
+                }}
+                className={`whitespace-nowrap rounded-full px-3 py-1 font-display text-[12.5px] font-bold transition sm:px-3.5 sm:py-1.5 sm:text-[13.5px] ${
+                  activeTab === "community"
+                    ? "bg-[#FFC800] text-[#291E00] shadow"
+                    : "text-[#D0E0E9] hover:text-white"
+                }`}
               >
-                <span>{trackBySlug.get(selectedTrack)?.emoji}</span>
-                <X className="size-3" />
+                👥 Community
               </button>
-            )}
+              <button
+                type="button"
+                onClick={() => {
+                  setPinSlug("");
+                  setActiveTab("fyp");
+                }}
+                className={`whitespace-nowrap rounded-full px-3 py-1 font-display text-[12.5px] font-bold transition sm:px-3.5 sm:py-1.5 sm:text-[13.5px] ${
+                  activeTab === "fyp"
+                    ? "bg-[#58CC02] text-[#0B1C04] shadow"
+                    : "text-[#D0E0E9] hover:text-white"
+                }`}
+              >
+                ✨ For You
+              </button>
+              {selectedTrack !== "all" && isFeedView && (
+                <button
+                  type="button"
+                  onClick={() => setSelectedTrack("all")}
+                  className="inline-flex items-center gap-1 rounded-full bg-[#1CB0F6]/20 px-2 py-1 text-[10.5px] font-extrabold text-[#7AD9FF] hover:bg-[#1CB0F6]/35"
+                  title="Clear track filter"
+                >
+                  <span>{trackBySlug.get(selectedTrack)?.emoji}</span>
+                  <X className="size-3" />
+                </button>
+              )}
+            </div>
+
+            {/* Mobile Right: Compact Search button */}
+            <button
+              type="button"
+              onClick={() => setSearchOpen(true)}
+              aria-label="Search projects"
+              className="pointer-events-auto flex size-8 shrink-0 items-center justify-center rounded-full border border-white/15 bg-black/45 text-white backdrop-blur-md md:hidden"
+            >
+              <Search className="size-4 text-[#58CC02]" strokeWidth={2.6} />
+            </button>
           </div>
 
-          {/* Mobile Right: Compact Search button */}
-          <button
-            type="button"
-            onClick={() => setSearchOpen(true)}
-            aria-label="Search projects"
-            className="pointer-events-auto flex size-8 items-center justify-center rounded-full border border-white/15 bg-black/45 text-white backdrop-blur-md md:hidden"
+          {/* All-Time Visitors & Current Live Visitors HUD Pill */}
+          <div
+            className={`flex justify-center ${drawer === "none" ? "md:justify-end" : ""}`}
           >
-            <Search className="size-4 text-[#58CC02]" strokeWidth={2.6} />
-          </button>
+            <div
+              title="Live visitors (active in last 3 mins) and all-time unique visitors on nearstarter"
+              className="pointer-events-auto inline-flex items-center gap-2 whitespace-nowrap rounded-full border border-white/15 bg-black/60 px-2.5 py-0.5 text-[10.5px] font-extrabold text-[#D0E0E9] shadow-lg backdrop-blur-md sm:border-2 sm:border-[#2A3E49] sm:bg-[#0E171D]/88 sm:px-3 sm:py-1 sm:text-[11.5px]"
+            >
+              <span className="inline-flex items-center gap-1.5 text-[#89E219]">
+                <span className="relative flex size-2">
+                  <span className="absolute inline-flex size-full animate-ping rounded-full bg-[#58CC02] opacity-75" />
+                  <span className="relative inline-flex size-2 rounded-full bg-[#58CC02]" />
+                </span>
+                <span className="tabular-nums text-white">
+                  {visitors ? visitors.currentVisitors.toLocaleString() : "—"}
+                </span>
+                <span>online</span>
+              </span>
+              <span className="text-[#455F6E]">·</span>
+              <span className="inline-flex items-center gap-1 text-[#9EB3BF]">
+                <Eye className="size-3 text-[#1CB0F6]" />
+                <span className="tabular-nums text-white">
+                  {visitors ? visitors.allTimeVisitors.toLocaleString() : "—"}
+                </span>
+                <span className={drawer === "none" ? "hidden lg:inline" : ""}>all-time</span>
+                <span className={drawer === "none" ? "lg:hidden" : "hidden"}>total</span>
+              </span>
+            </div>
+          </div>
         </header>
 
         {/* Active View Content */}

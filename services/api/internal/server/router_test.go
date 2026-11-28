@@ -22,12 +22,17 @@ func setupTestAPI(t *testing.T) *API {
 	}
 	t.Cleanup(func() { _ = st.Close() })
 
-	schema, err := os.ReadFile("../../../../infra/d1/migrations/0001_init.sql")
-	if err != nil {
-		t.Fatalf("read schema: %v", err)
-	}
-	if err := st.Migrate(context.Background(), string(schema)); err != nil {
-		t.Fatalf("migrate: %v", err)
+	for _, mig := range []string{
+		"../../../../infra/d1/migrations/0001_init.sql",
+		"../../../../infra/d1/migrations/0002_visitors.sql",
+	} {
+		schema, err := os.ReadFile(mig)
+		if err != nil {
+			t.Fatalf("read schema %s: %v", mig, err)
+		}
+		if err := st.Migrate(context.Background(), string(schema)); err != nil {
+			t.Fatalf("migrate %s: %v", mig, err)
+		}
 	}
 
 	samples := []loops.ProjectDetail{
@@ -237,5 +242,27 @@ func TestUploadedAIJudgeNoServerJudgingAndHexAccountWorkflow(t *testing.T) {
 		if rec.Code != http.StatusOK {
 			t.Fatalf("%s failed: %d", ep, rec.Code)
 		}
+	}
+
+	// 10. Visitor tracking counts unique all-time and active online visitors
+	for _, uid := range []string{hexUserA, hexUserB, hexUserA} {
+		reqPing := httptest.NewRequest(http.MethodPost, "/api/visitors/ping", nil)
+		reqPing.Header.Set("X-User-Id", uid)
+		recPing := httptest.NewRecorder()
+		api.ServeHTTP(recPing, reqPing)
+		if recPing.Code != http.StatusOK {
+			t.Fatalf("visitor ping failed: %d %s", recPing.Code, recPing.Body.String())
+		}
+	}
+	reqVis := httptest.NewRequest(http.MethodGet, "/api/visitors", nil)
+	recVis := httptest.NewRecorder()
+	api.ServeHTTP(recVis, reqVis)
+	if recVis.Code != http.StatusOK {
+		t.Fatalf("get visitors failed: %d", recVis.Code)
+	}
+	var visStats store.VisitorStats
+	_ = json.Unmarshal(recVis.Body.Bytes(), &visStats)
+	if visStats.AllTimeVisitors < 2 || visStats.CurrentVisitors < 2 {
+		t.Fatalf("expected >=2 all-time and current visitors, got %+v", visStats)
 	}
 }

@@ -203,3 +203,9 @@ export interface TracksResponse {
   grandPrizeCriteria: TrackCriterionMeta[];
   prizePoolUsd: number;
 }
+
+export interface VisitorStats {
+  allTimeVisitors: number;
+  currentVisitors: number;
+  windowSeconds: number;
+}
