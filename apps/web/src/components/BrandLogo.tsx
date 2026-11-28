@@ -22,26 +22,39 @@ export function NearstarterMark({ size = 36, className = "" }: MarkProps) {
       className={className}
       aria-hidden="true"
     >
-      {/* Tactile 3D bottom lip */}
-      <rect x="3" y="6" width="58" height="55" rx="16" fill="#3B8E00" />
-      {/* Vibrant Feather Green squircle body */}
-      <rect x="3" y="2" width="58" height="54" rx="16" fill="#58CC02" />
-      {/* Crisp top sheen */}
+      <defs>
+        <linearGradient id="markBgGrad" x1="32" y1="4" x2="32" y2="58" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#00EC97" />
+          <stop offset="50%" stopColor="#00C77B" />
+          <stop offset="100%" stopColor="#008F56" />
+        </linearGradient>
+        <linearGradient id="markSparkGrad" x1="52" y1="8" x2="55.5" y2="18.5" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#FFF58A" />
+          <stop offset="45%" stopColor="#FFC800" />
+          <stop offset="100%" stopColor="#FF9600" />
+        </linearGradient>
+      </defs>
+      {/* 3D Tactile bottom bevel */}
+      <rect x="5" y="7" width="54" height="53" rx="13" fill="#005C37" />
+      {/* Vibrant NEAR electric green body */}
+      <rect x="5" y="4" width="54" height="53" rx="13" fill="url(#markBgGrad)" />
+      {/* Top sheen highlight */}
       <path
-        d="M19 6.5H45C51.6 6.5 56 9.8 57.4 14C55.3 11 51.2 9.2 46 9.2H18C12.8 9.2 8.7 11 6.6 14C8 9.8 12.4 6.5 19 6.5Z"
-        fill="#89E219"
-        fillOpacity="0.72"
+        d="M18.5 5.8H45.5C51.5 5.8 55.5 8.5 57 12.8C54.8 9.8 50.2 7.8 44.5 7.8H19.5C13.8 7.8 9.2 9.8 7 12.8C8.5 8.5 12.5 5.8 18.5 5.8Z"
+        fill="#FFFFFF"
+        fillOpacity="0.38"
       />
-      {/* Chunky white rounded N mark */}
+      {/* Chunky white geometric N */}
       <path
-        d="M17 43.5V19.5C17 17.3 18.8 15.5 21 15.5H22.2C23.8 15.5 25.2 16.4 26 17.8L38.2 38.1V19.5C38.2 17.3 40 15.5 42.2 15.5H43C45.2 15.5 47 17.3 47 19.5V43.5C47 45.7 45.2 47.5 43 47.5H41.8C40.2 47.5 38.8 46.6 38 45.2L25.8 24.9V43.5C25.8 45.7 24 47.5 21.8 47.5H21C18.8 47.5 17 45.7 17 43.5Z"
+        d="M17.2 45V19C17.2 16.9 18.9 15.2 21 15.2H22C23.6 15.2 25.1 16.2 25.6 17.8L38.9 41V19C38.9 16.9 40.6 15.2 42.7 15.2H43.3C45.4 15.2 47.1 16.9 47.1 19V45C47.1 47.1 45.4 48.8 43.3 48.8H42.3C40.7 48.8 39.2 47.8 38.7 46.2L25.4 23V45C25.4 47.1 23.7 48.8 21.6 48.8H21C18.9 48.8 17.2 47.1 17.2 45Z"
         fill="#FFFFFF"
       />
-      {/* Golden AI Judge 4-point spark */}
+      {/* Golden AI Judge Spark */}
       <path
-        d="M51 8.5L52.8 13.7L58 15.5L52.8 17.3L51 22.5L49.2 17.3L44 15.5L49.2 13.7L51 8.5Z"
-        fill="#FFC800"
+        d="M53 8L54.4 12.2L58.7 13.6L54.4 15L53 19.3L51.6 15L47.3 13.6L51.6 12.2Z"
+        fill="url(#markSparkGrad)"
       />
+      <circle cx="53" cy="13.6" r="0.8" fill="#FFFFFF" />
     </svg>
   );
 }

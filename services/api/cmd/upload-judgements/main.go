@@ -119,9 +119,10 @@ func main() {
 	execSQL := func(sqlStmt string) error {
 		payload, _ := json.Marshal(map[string]string{"sql": sqlStmt})
 		var lastErr error
-		for attempt := 0; attempt < 4; attempt++ {
+		for attempt := 0; attempt < 8; attempt++ {
 			if attempt > 0 {
-				time.Sleep(time.Duration(attempt) * 1500 * time.Millisecond)
+				sleepDuration := time.Duration(attempt) * 3000 * time.Millisecond
+				time.Sleep(sleepDuration)
 			}
 			req, err := http.NewRequest(http.MethodPost, endpoint, bytes.NewReader(payload))
 			if err != nil {
@@ -136,7 +137,12 @@ func main() {
 			}
 			body, _ := io.ReadAll(resp.Body)
 			resp.Body.Close()
-			if resp.StatusCode >= 500 || resp.StatusCode == 429 {
+			if resp.StatusCode == 429 {
+				lastErr = fmt.Errorf("HTTP 429: %s", string(body))
+				time.Sleep(time.Duration(attempt+1) * 4000 * time.Millisecond)
+				continue
+			}
+			if resp.StatusCode >= 500 {
 				lastErr = fmt.Errorf("HTTP %d: %s", resp.StatusCode, string(body))
 				continue
 			}
@@ -192,6 +198,7 @@ func main() {
 			log.Fatalf("upload batch %d..%d failed: %v", start, end, err)
 		}
 		uploaded += (end - start)
+		time.Sleep(150 * time.Millisecond)
 		if uploaded%300 == 0 || end == total {
 			log.Printf("[upload-judgements] Progress: %d / %d uploaded (elapsed %s)", uploaded, total, time.Since(t0).Round(time.Millisecond))
 		}

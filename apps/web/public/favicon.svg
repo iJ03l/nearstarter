@@ -1,9 +1,44 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
-  <rect x="3" y="5" width="58" height="56" rx="16" fill="#3B8E00"/>
-  <rect x="3" y="2" width="58" height="55" rx="16" fill="#58CC02"/>
-  <path d="M19 7H45C51.6 7 56 10.2 57.5 14.5C55.4 11.4 51.3 9.5 46 9.5H18C12.7 9.5 8.6 11.4 6.5 14.5C8 10.2 12.4 7 19 7Z" fill="#89E219" fill-opacity="0.7"/>
-  <!-- Bold geometric N + Play-Spark emblem -->
-  <path d="M17 44V20C17 17.8 18.8 16 21 16H22.2C23.8 16 25.2 16.9 26 18.3L38.2 38.6V20C38.2 17.8 40 16 42.2 16H43C45.2 16 47 17.8 47 20V44C47 46.2 45.2 48 43 48H41.8C40.2 48 38.8 47.1 38 45.7L25.8 25.4V44C25.8 46.2 24 48 21.8 48H21C18.8 48 17 46.2 17 44Z" fill="#FFFFFF"/>
-  <!-- Vibrant Duolingo Bee-Yellow 4-point AI Judge Spark -->
-  <path d="M51 9L52.8 14.2L58 16L52.8 17.8L51 23L49.2 17.8L44 16L49.2 14.2L51 9Z" fill="#FFC800"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" fill="none">
+  <defs>
+    <linearGradient id="bgGrad" x1="256" y1="24" x2="256" y2="464" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#00EC97"/>
+      <stop offset="50%" stop-color="#00C77B"/>
+      <stop offset="100%" stop-color="#008F56"/>
+    </linearGradient>
+    <linearGradient id="bevelGrad" x1="256" y1="440" x2="256" y2="496" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#005C37"/>
+      <stop offset="100%" stop-color="#004026"/>
+    </linearGradient>
+    <linearGradient id="sheenGrad" x1="256" y1="28" x2="256" y2="150" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.38"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0.0"/>
+    </linearGradient>
+    <linearGradient id="sparkGrad" x1="416" y1="56" x2="444" y2="148" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFF58A"/>
+      <stop offset="45%" stop-color="#FFC800"/>
+      <stop offset="100%" stop-color="#FF9600"/>
+    </linearGradient>
+    <filter id="glyphShadow" x="-15%" y="-15%" width="130%" height="130%">
+      <feDropShadow dx="0" dy="10" stdDeviation="12" flood-color="#003820" flood-opacity="0.42"/>
+    </filter>
+    <filter id="outerShadow" x="-12%" y="-12%" width="124%" height="130%">
+      <feDropShadow dx="0" dy="20" stdDeviation="24" flood-color="#000000" flood-opacity="0.4"/>
+    </filter>
+    <filter id="sparkGlow" x="-30%" y="-30%" width="160%" height="160%">
+      <feDropShadow dx="0" dy="3" stdDeviation="8" flood-color="#FFC800" flood-opacity="0.65"/>
+    </filter>
+  </defs>
+
+  <g filter="url(#outerShadow)">
+    <rect x="40" y="56" width="432" height="424" rx="104" fill="url(#bevelGrad)" />
+    <rect x="40" y="32" width="432" height="424" rx="104" fill="url(#bgGrad)" />
+    <path d="M148 46 H364 C412 46 444 68 456 102 C438 78 402 62 356 62 H156 C110 62 74 78 56 102 C68 68 100 46 148 46 Z" fill="url(#sheenGrad)" />
+    <g filter="url(#glyphShadow)" fill="#FFFFFF">
+      <path d="M138 360 V152 C138 135.4 151.4 122 168 122 H176 C188.8 122 200.4 130.1 204.8 142.2 L311.2 327.8 V152 C311.2 135.4 324.6 122 341.2 122 H346 C362.6 122 376 135.4 376 152 V360 C376 376.6 362.6 390 346 390 H338 C325.2 390 313.6 381.9 309.2 369.8 L202.8 184.2 V360 C202.8 376.6 189.4 390 172.8 390 H168 C151.4 390 138 376.6 138 360 Z"/>
+    </g>
+    <g filter="url(#sparkGlow)">
+      <path d="M424 64 L435 98 L469 109 L435 120 L424 154 L413 120 L379 109 L413 98 Z" fill="url(#sparkGrad)"/>
+      <circle cx="424" cy="109" r="6.5" fill="#FFFFFF"/>
+    </g>
+  </g>
 </svg>
