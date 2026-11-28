@@ -1,0 +1,15 @@
+{
+  "name": "@nearstarter/api-worker",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev -c ../wrangler.jsonc",
+    "deploy": "wrangler deploy -c ../wrangler.jsonc",
+    "types": "wrangler types -c ../wrangler.jsonc"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^4.20261101.0",
+    "typescript": "^5.8.0",
+    "wrangler": "^4.156.0"
+  }
+}

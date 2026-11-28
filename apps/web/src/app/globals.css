@@ -1,0 +1,178 @@
+@import "tailwindcss";
+
+:root {
+  /* Duolingo-inspired dark mode slate-obsidian base paired with TikTok immersive stage */
+  --ns-bg: #0e171d;
+  --ns-surface: #131f24;
+  --ns-surface-2: #1a2a32;
+  --ns-surface-3: #20323c;
+  --ns-border: #2a3e49;
+  --ns-border-strong: #374f5c;
+
+  /* Duolingo-inspired joyful tactile palette (carefully balanced for high-contrast TikTok viewing) */
+  --duo-green: #58cc02;
+  --duo-green-lip: #46a302;
+  --duo-green-bright: #89e219;
+
+  --duo-blue: #1cb0f6;
+  --duo-blue-lip: #1899d6;
+
+  --duo-gold: #ffc800;
+  --duo-gold-lip: #d9a500;
+
+  --duo-red: #ff4b4b;
+  --duo-red-lip: #ea2b2b;
+
+  --duo-purple: #ce82ff;
+  --duo-purple-lip: #a568cc;
+
+  --duo-orange: #ff9600;
+  --duo-orange-lip: #cc7800;
+
+  --ns-text: #f3f8fa;
+  --ns-text-muted: #9eb3bf;
+  --ns-text-dim: #6f8795;
+
+  --font-display: "Fredoka", "Nunito", ui-rounded, system-ui, sans-serif;
+  --font-sans: "Nunito", ui-rounded, system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+* {
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+}
+
+html,
+body {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  background-color: var(--ns-bg);
+  color: var(--ns-text);
+  font-family: var(--font-sans);
+  overflow: hidden;
+  overscroll-behavior: none;
+  -webkit-font-smoothing: antialiased;
+}
+
+.font-display {
+  font-family: var(--font-display);
+}
+
+.font-mono-code {
+  font-family: var(--font-mono);
+}
+
+/* Hide scrollbars cleanly for TikTok vertical snap feed */
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* Tactile Duolingo-inspired chunky 3D pressable buttons */
+.btn-duo {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  border-radius: 16px;
+  border-width: 2px;
+  border-bottom-width: 5px;
+  transition: transform 90ms ease, border-bottom-width 90ms ease, filter 150ms ease, background-color 150ms ease;
+  user-select: none;
+  cursor: pointer;
+}
+
+.btn-duo:hover:not(:disabled) {
+  filter: brightness(1.06);
+}
+
+.btn-duo:active:not(:disabled) {
+  transform: translateY(3px);
+  border-bottom-width: 2px;
+}
+
+.btn-duo-green {
+  background-color: var(--duo-green);
+  border-color: var(--duo-green-lip);
+  color: #0b1c04;
+}
+
+.btn-duo-red {
+  background-color: var(--duo-red);
+  border-color: var(--duo-red-lip);
+  color: #ffffff;
+}
+
+.btn-duo-blue {
+  background-color: var(--duo-blue);
+  border-color: var(--duo-blue-lip);
+  color: #062130;
+}
+
+.btn-duo-gold {
+  background-color: var(--duo-gold);
+  border-color: var(--duo-gold-lip);
+  color: #291e00;
+}
+
+.btn-duo-slate {
+  background-color: var(--ns-surface-2);
+  border-color: var(--ns-border);
+  border-bottom-color: #0b1318;
+  color: var(--ns-text);
+}
+
+/* Classic TikTok spinning record disc */
+@keyframes spin-disc {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.animate-spin-disc {
+  animation: spin-disc 7s linear infinite;
+}
+
+/* Duolingo-style XP float animation on rating */
+@keyframes xp-pop {
+  0% {
+    opacity: 0;
+    transform: translateY(10px) scale(0.8);
+  }
+  20% {
+    opacity: 1;
+    transform: translateY(-4px) scale(1.06);
+  }
+  80% {
+    opacity: 1;
+    transform: translateY(-24px) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-42px) scale(0.95);
+  }
+}
+
+.animate-xp-pop {
+  animation: xp-pop 1.25s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+/* Subtle grid texture inside reel stage */
+.reel-grid-bg {
+  background-image:
+    radial-gradient(circle at 20% 15%, rgba(88, 204, 2, 0.14), transparent 44%),
+    radial-gradient(circle at 82% 80%, rgba(28, 176, 246, 0.12), transparent 46%),
+    linear-gradient(rgba(255, 255, 255, 0.028) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.028) 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 28px 28px, 28px 28px;
+}

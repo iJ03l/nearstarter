@@ -1,0 +1,32 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "nearstarter-web",
+  "main": "vinext/server/app-router-entry",
+  "compatibility_date": "2026-11-28",
+  "compatibility_flags": ["nodejs_compat"],
+  "observability": {
+    "enabled": true,
+    "head_sampling_rate": 1,
+    "traces": {
+      "enabled": true,
+      "head_sampling_rate": 0.2
+    }
+  },
+  "vars": {
+    "API_BASE_URL": "http://127.0.0.1:8080"
+  },
+  "env": {
+    "production": {
+      "name": "nearstarter-web",
+      "services": [
+        {
+          "binding": "API",
+          "service": "nearstarter-api"
+        }
+      ],
+      "vars": {
+        "API_BASE_URL": "https://nearstarter-api.workers.dev"
+      }
+    }
+  }
+}

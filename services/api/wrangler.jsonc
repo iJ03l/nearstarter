@@ -1,0 +1,63 @@
+{
+  "$schema": "worker/node_modules/wrangler/config-schema.json",
+  "name": "nearstarter-api",
+  "main": "worker/src/index.ts",
+  "compatibility_date": "2026-11-28",
+  "compatibility_flags": ["nodejs_compat"],
+  "observability": {
+    "enabled": true,
+    "head_sampling_rate": 1,
+    "traces": {
+      "enabled": true,
+      "head_sampling_rate": 0.2
+    }
+  },
+  // Cloudflare Containers hosting the Go backend binary on port 8080
+  "containers": [
+    {
+      "class_name": "NearstarterApiContainer",
+      "scheduling_policy": "durable_object",
+      "images": {
+        "base": {
+          "dockerfile": "./Dockerfile",
+          "build_context": "../.."
+        }
+      }
+    }
+  ],
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "API_CONTAINER",
+        "class_name": "NearstarterApiContainer"
+      }
+    ]
+  },
+  "exports": {
+    "NearstarterApiContainer": {
+      "type": "durable-object",
+      "storage": "sqlite"
+    }
+  },
+  // Cloudflare D1 relational database for projects, cached AI judgements, human verdicts & TikTok comments
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "nearstarter-db",
+      "migrations_dir": "../../infra/d1/migrations"
+    }
+  ],
+  // Cloudflare KV global edge cache for 1-AI-Judge verdicts (cached for everyone)
+  "kv_namespaces": [
+    {
+      "binding": "AI_JUDGE_CACHE"
+    }
+  ],
+  // Cloudflare Workers AI binding for running the Loops.house AI Judge on Cloudflare GPUs
+  "ai": {
+    "binding": "AI"
+  },
+  "vars": {
+    "WORKERS_AI_MODEL": "@cf/google/gemma-4-26b-a4b-it"
+  }
+}

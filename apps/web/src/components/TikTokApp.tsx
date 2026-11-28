@@ -1,0 +1,845 @@
+"use client";
+
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  Sparkles,
+  Trophy,
+  Flame,
+  Compass,
+  User,
+  Search,
+  ChevronUp,
+  ChevronDown,
+  Scale,
+  X,
+} from "lucide-react";
+import type {
+  Project,
+  TrackCriterionMeta,
+  TrackMeta,
+  TrackStats,
+  UserProfile,
+} from "@/lib/types";
+import {
+  fetchFeed,
+  fetchProfile,
+  fetchTracks,
+  sendEngagement,
+  submitHumanVerdict,
+} from "@/lib/api";
+import { BrandLogo, NearstarterMascot } from "./BrandLogo";
+import { ProjectReelCard } from "./ProjectReelCard";
+import { CommentsDrawer } from "./CommentsDrawer";
+import { RubricDrawer } from "./RubricDrawer";
+import { LeadingView } from "./LeadingView";
+import { TracksView } from "./TracksView";
+import { ProfileView } from "./ProfileView";
+import { SearchOverlay } from "./SearchOverlay";
+
+type MainTab = "fyp" | "leading" | "disputed" | "tracks" | "profile";
+type SideDrawer = "none" | "comments" | "rubric";
+
+const FALLBACK_TRACK: TrackMeta = {
+  slug: "open-innovation",
+  shortId: "open",
+  name: "Open Innovation",
+  prize1stUsd: 10000,
+  prize2ndUsd: 3000,
+  prize3rdUsd: 2000,
+  color: "#58CC02",
+  emoji: "🚀",
+  description: "Explore new ways for money, intelligence and ownership to work together on NEAR.",
+  requirements: "",
+  techMarkers: [],
+  judgingCriteria: [],
+};
+
+export function TikTokApp({ initialPinSlug = "" }: { initialPinSlug?: string }) {
+  const [activeTab, setActiveTab] = useState<MainTab>("fyp");
+  const [selectedTrack, setSelectedTrack] = useState<string>("all");
+  const [pinSlug, setPinSlug] = useState<string>(initialPinSlug);
+
+  // Feed state
+  const [feed, setFeed] = useState<Project[]>([]);
+  const [totalProjects, setTotalProjects] = useState<number>(2465);
+  const [loadingFeed, setLoadingFeed] = useState<boolean>(true);
+  const [loadingMore, setLoadingMore] = useState<boolean>(false);
+  const [hasMore, setHasMore] = useState<boolean>(true);
+  const [feedError, setFeedError] = useState<string>("");
+
+  // Active reel index + watch-time telemetry
+  const [activeIndex, setActiveIndex] = useState<number>(0);
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const cardRefs = useRef<Map<number, HTMLDivElement>>(new Map());
+  const watchStartRef = useRef<{ projectId: string; trackSlug: string; ts: number } | null>(null);
+  const impressedRef = useRef<Set<string>>(new Set());
+
+  // Right drawers & overlays
+  const [drawer, setDrawer] = useState<SideDrawer>("none");
+  const [searchOpen, setSearchOpen] = useState<boolean>(false);
+
+  // Metadata & judge profile
+  const [tracks, setTracks] = useState<TrackMeta[]>([]);
+  const [trackStats, setTrackStats] = useState<TrackStats[]>([]);
+  const [grandCriteria, setGrandCriteria] = useState<TrackCriterionMeta[]>([]);
+  const [profile, setProfile] = useState<UserProfile | null>(null);
+
+  // Optimistic voting, audio & toast feedback
+  const [muted, setMuted] = useState<boolean>(true);
+  const [votingMap, setVotingMap] = useState<Record<string, boolean>>({});
+  const [xpPop, setXpPop] = useState<{ projectId: string; key: number; label: string } | null>(null);
+  const [toast, setToast] = useState<string>("");
+
+  const trackBySlug = useMemo(() => {
+    const m = new Map<string, TrackMeta>();
+    for (const t of tracks) m.set(t.slug, t);
+    return m;
+  }, [tracks]);
+
+  const showToast = useCallback((msg: string) => {
+    setToast(msg);
+    setTimeout(() => {
+      setToast((prev) => (prev === msg ? "" : prev));
+    }, 2400);
+  }, []);
+
+  // Load tracks rubric metadata & judge profile once
+  useEffect(() => {
+    void fetchTracks()
+      .then((res) => {
+        setTracks(res.tracks);
+        setTrackStats(res.stats);
+        setGrandCriteria(res.grandPrizeCriteria);
+      })
+      .catch(() => {});
+
+    void fetchProfile()
+      .then((res) => setProfile(res.profile))
+      .catch(() => {});
+  }, []);
+
+  const feedMode: "fyp" | "disputed" = activeTab === "disputed" ? "disputed" : "fyp";
+
+  // Initial feed load whenever mode, track filter, or pinned project changes
+  const loadInitialFeed = useCallback(async () => {
+    setLoadingFeed(true);
+    setFeedError("");
+    setActiveIndex(0);
+    setDrawer("none");
+    try {
+      const res = await fetchFeed({
+        mode: feedMode,
+        track: selectedTrack,
+        limit: 8,
+        pin: pinSlug || undefined,
+      });
+      setFeed(res.items);
+      setTotalProjects(res.totalProjects || 2465);
+      setHasMore(res.hasMore);
+      if (scrollRef.current) {
+        scrollRef.current.scrollTo({ top: 0, behavior: "instant" as ScrollBehavior });
+      }
+    } catch (err) {
+      setFeedError(err instanceof Error ? err.message : "Failed to load AI Judge FYP");
+    } finally {
+      setLoadingFeed(false);
+    }
+  }, [feedMode, selectedTrack, pinSlug]);
+
+  useEffect(() => {
+    if (activeTab === "fyp" || activeTab === "disputed") {
+      void loadInitialFeed();
+    }
+  }, [activeTab, loadInitialFeed]);
+
+  // Load more personalized FYP projects as viewer approaches end of feed
+  const loadMoreFeed = useCallback(async () => {
+    if (loadingMore || !hasMore || feed.length === 0) return;
+    setLoadingMore(true);
+    try {
+      const exclude = feed.map((p) => p.id);
+      const res = await fetchFeed({
+        mode: feedMode,
+        track: selectedTrack,
+        limit: 8,
+        exclude,
+      });
+      if (res.items.length === 0) {
+        setHasMore(false);
+      } else {
+        setFeed((prev) => {
+          const existing = new Set(prev.map((x) => x.id));
+          const unique = res.items.filter((x) => !existing.has(x.id));
+          return [...prev, ...unique];
+        });
+        setHasMore(res.hasMore);
+      }
+    } catch {
+      // retry next scroll
+    } finally {
+      setLoadingMore(false);
+    }
+  }, [loadingMore, hasMore, feed, feedMode, selectedTrack]);
+
+  // Prefetch next batch when within 3 reels of bottom
+  useEffect(() => {
+    if ((activeTab === "fyp" || activeTab === "disputed") && feed.length > 0 && activeIndex >= feed.length - 3) {
+      void loadMoreFeed();
+    }
+  }, [activeIndex, feed.length, activeTab, loadMoreFeed]);
+
+  // Flush watch / quick_skip telemetry when leaving active reel
+  const flushWatchSignal = useCallback(() => {
+    const cur = watchStartRef.current;
+    if (!cur) return;
+    const elapsed = Date.now() - cur.ts;
+    watchStartRef.current = null;
+    if (elapsed < 400) return;
+    sendEngagement({
+      projectId: cur.projectId,
+      eventType: elapsed < 1500 ? "quick_skip" : "watch",
+      watchMs: elapsed,
+      trackSlug: cur.trackSlug,
+    });
+  }, []);
+
+  // Track active centered card via IntersectionObserver (exact TikTok snap telemetry!)
+  useEffect(() => {
+    if (activeTab !== "fyp" && activeTab !== "disputed") return;
+    const root = scrollRef.current;
+    if (!root || feed.length === 0) return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (entry.isIntersecting && entry.intersectionRatio >= 0.6) {
+            const idx = Number(entry.target.getAttribute("data-reel-index"));
+            if (!Number.isNaN(idx)) {
+              setActiveIndex(idx);
+            }
+          }
+        }
+      },
+      { root, threshold: [0.6] },
+    );
+
+    cardRefs.current.forEach((el) => observer.observe(el));
+    return () => observer.disconnect();
+  }, [feed, activeTab]);
+
+  // Record impression + start dwell timer whenever activeIndex changes
+  useEffect(() => {
+    if (activeTab !== "fyp" && activeTab !== "disputed") {
+      flushWatchSignal();
+      return;
+    }
+    const proj = feed[activeIndex];
+    if (!proj) return;
+
+    flushWatchSignal();
+    watchStartRef.current = {
+      projectId: proj.id,
+      trackSlug: proj.primaryTrack,
+      ts: Date.now(),
+    };
+
+    if (!impressedRef.current.has(proj.id)) {
+      impressedRef.current.add(proj.id);
+      sendEngagement({
+        projectId: proj.id,
+        eventType: "impression",
+        trackSlug: proj.primaryTrack,
+      });
+    }
+  }, [activeIndex, feed, activeTab, flushWatchSignal]);
+
+  // Flush dwell time on page unload
+  useEffect(() => {
+    const onHide = () => flushWatchSignal();
+    window.addEventListener("pagehide", onHide);
+    return () => {
+      window.removeEventListener("pagehide", onHide);
+      flushWatchSignal();
+    };
+  }, [flushWatchSignal]);
+
+  const scrollToIndex = useCallback(
+    (nextIdx: number) => {
+      const bounded = Math.max(0, Math.min(feed.length - 1, nextIdx));
+      const el = cardRefs.current.get(bounded);
+      if (el) {
+        el.scrollIntoView({ behavior: "smooth", block: "start" });
+      }
+    },
+    [feed.length],
+  );
+
+  // TikTok Desktop Keyboard Shortcuts (↑ / ↓ / J / K / C / R / Esc)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      if (e.key === "Escape") {
+        setDrawer("none");
+        setSearchOpen(false);
+        return;
+      }
+      if (activeTab !== "fyp" && activeTab !== "disputed") return;
+
+      if (e.key === "ArrowDown" || e.key.toLowerCase() === "j") {
+        e.preventDefault();
+        scrollToIndex(activeIndex + 1);
+      } else if (e.key === "ArrowUp" || e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        scrollToIndex(activeIndex - 1);
+      } else if (e.key.toLowerCase() === "c") {
+        setDrawer((d) => (d === "comments" ? "none" : "comments"));
+      } else if (e.key.toLowerCase() === "r") {
+        setDrawer((d) => (d === "rubric" ? "none" : "rubric"));
+      } else if (e.key.toLowerCase() === "m") {
+        setMuted((m) => !m);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [activeTab, activeIndex, scrollToIndex]);
+
+  // Handle human rating: AI Right vs AI Wrong
+  const handleVote = useCallback(
+    async (project: Project, verdict: "correct" | "incorrect") => {
+      if (votingMap[project.id]) return;
+      setVotingMap((m) => ({ ...m, [project.id]: true }));
+      try {
+        const res = await submitHumanVerdict(project.slug, verdict);
+        setFeed((prev) =>
+          prev.map((p) =>
+            p.id === project.id
+              ? {
+                  ...p,
+                  userVerdict: res.userVerdict,
+                  humanCorrectCount: res.humanCorrectCount,
+                  humanIncorrectCount: res.humanIncorrectCount,
+                }
+              : p,
+          ),
+        );
+        if (res.profile) {
+          setProfile(res.profile);
+        }
+        setXpPop({
+          projectId: project.id,
+          key: Date.now(),
+          label:
+            res.xpDelta > 0
+              ? `+${res.xpDelta} XP · ${verdict === "correct" ? "AI Verified!" : "AI Disputed!"}`
+              : verdict === "correct"
+                ? "✓ Switched to AI Right"
+                : "✗ Switched to AI Wrong",
+        });
+      } catch {
+        showToast("Could not save rating — check connection.");
+      } finally {
+        setVotingMap((m) => ({ ...m, [project.id]: false }));
+      }
+    },
+    [votingMap, showToast],
+  );
+
+  const handleShare = useCallback(
+    (project: Project) => {
+      const shareUrl = `${window.location.origin}/p/${project.slug}`;
+      sendEngagement({
+        projectId: project.id,
+        eventType: "share",
+        trackSlug: project.primaryTrack,
+      });
+      setFeed((prev) =>
+        prev.map((p) => (p.id === project.id ? { ...p, sharesCount: p.sharesCount + 1 } : p)),
+      );
+      if (navigator.clipboard) {
+        void navigator.clipboard.writeText(shareUrl);
+      }
+      showToast(`Copied link to ${project.name}!`);
+    },
+    [showToast],
+  );
+
+  const handleJumpToProject = useCallback((project: Project) => {
+    setSelectedTrack("all");
+    setPinSlug(project.slug);
+    setActiveTab("fyp");
+  }, []);
+
+  const handleLaunchTrack = useCallback((slug: string) => {
+    setPinSlug("");
+    setSelectedTrack(slug);
+    setActiveTab("fyp");
+  }, []);
+
+  const handleCommentPosted = useCallback((projectId: string, xpDelta: number) => {
+    setFeed((prev) =>
+      prev.map((p) => (p.id === projectId ? { ...p, commentsCount: p.commentsCount + 1 } : p)),
+    );
+    setProfile((prev) =>
+      prev
+        ? { ...prev, xp: prev.xp + xpDelta, commentsCount: prev.commentsCount + 1 }
+        : prev,
+    );
+  }, []);
+
+  const activeProject = feed[activeIndex] ?? null;
+  const activeTrackMeta = activeProject
+    ? trackBySlug.get(activeProject.primaryTrack) ?? FALLBACK_TRACK
+    : FALLBACK_TRACK;
+  const isFeedView = activeTab === "fyp" || activeTab === "disputed";
+
+  return (
+    <div className="relative flex h-dvh w-screen overflow-hidden bg-[#0E171D] text-[#F3F8FA]">
+      {/* ===================================================================== */}
+      {/* DESKTOP / TABLET LEFT SIDEBAR (EXACT TIKTOK WEB NAVIGATION RAIL)      */}
+      {/* ===================================================================== */}
+      <aside className="hidden h-dvh shrink-0 flex-col border-r-2 border-[#20323C] bg-[#131F24] md:flex md:w-[76px] lg:w-[248px]">
+        {/* Logo */}
+        <div className="flex h-[68px] items-center justify-center px-3 lg:justify-start lg:px-5">
+          <button
+            type="button"
+            onClick={() => {
+              setPinSlug("");
+              setSelectedTrack("all");
+              setActiveTab("fyp");
+            }}
+            className="focus:outline-none"
+          >
+            <div className="hidden lg:block">
+              <BrandLogo />
+            </div>
+            <div className="lg:hidden">
+              <BrandLogo compact />
+            </div>
+          </button>
+        </div>
+
+        {/* TikTok Web Search Pill */}
+        <div className="px-3 pb-3 lg:px-4">
+          <button
+            type="button"
+            onClick={() => setSearchOpen(true)}
+            className="flex h-11 w-full items-center justify-center gap-2.5 rounded-2xl border-2 border-[#2A3E49] bg-[#0E171D] px-3 text-[13px] font-bold text-[#9EB3BF] transition hover:border-[#58CC02] hover:text-white lg:justify-start"
+          >
+            <Search className="size-4 shrink-0 text-[#58CC02]" strokeWidth={2.8} />
+            <span className="hidden truncate lg:inline">Search 2,465 ships...</span>
+          </button>
+        </div>
+
+        {/* Primary TikTok Vertical Nav */}
+        <nav className="flex-1 space-y-1.5 px-2.5 lg:px-3" aria-label="Main navigation">
+          {(
+            [
+              { id: "fyp", label: "For You", sub: "AI Judge FYP", icon: Sparkles, accent: "#58CC02" },
+              { id: "leading", label: "Leading", sub: "Leaderboard", icon: Trophy, accent: "#FFC800" },
+              { id: "disputed", label: "Disputed", sub: "Humans vs AI", icon: Flame, accent: "#FF4B4B" },
+              { id: "tracks", label: "Tracks", sub: "13 NEAR Tracks", icon: Compass, accent: "#1CB0F6" },
+              { id: "profile", label: "Profile", sub: "Streak & XP", icon: User, accent: "#CE82FF" },
+            ] as const
+          ).map((item) => {
+            const Icon = item.icon;
+            const active = activeTab === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => {
+                  if (item.id === "fyp") setPinSlug("");
+                  setActiveTab(item.id);
+                }}
+                className={`group flex w-full items-center justify-center gap-3.5 rounded-2xl border-2 px-3 py-3 transition lg:justify-start ${
+                  active
+                    ? "border-[#58CC02]/45 bg-[#58CC02]/12 text-white"
+                    : "border-transparent text-[#9EB3BF] hover:bg-[#1A2A32] hover:text-white"
+                }`}
+              >
+                <Icon
+                  className="size-6 shrink-0 transition-transform group-hover:scale-110"
+                  style={active ? { color: item.accent } : undefined}
+                  strokeWidth={2.5}
+                />
+                <span className="hidden font-display text-[17px] font-bold tracking-[-0.01em] lg:inline">
+                  {item.label}
+                </span>
+              </button>
+            );
+          })}
+        </nav>
+
+        {/* Duolingo-style Judge Streak & XP Mini Card (Desktop) */}
+        <div className="hidden border-t-2 border-[#20323C] p-3.5 lg:block">
+          <button
+            type="button"
+            onClick={() => setActiveTab("profile")}
+            className="w-full rounded-2xl border-2 border-[#2A3E49] bg-[#0E171D] p-3 text-left transition hover:border-[#FFC800]"
+          >
+            <div className="flex items-center justify-between">
+              <span className="inline-flex items-center gap-1 text-[12px] font-black text-[#FF9600]">
+                <Flame className="size-4 fill-[#FF9600]" />
+                {profile?.streakDays ?? 1} Day Streak
+              </span>
+              <span className="rounded-lg bg-[#FFC800]/20 px-2 py-0.5 text-[11px] font-black text-[#FFC800]">
+                {profile?.xp ?? 0} XP
+              </span>
+            </div>
+            <p className="mt-1.5 truncate text-[12px] font-bold text-[#9EB3BF]">
+              {profile?.handle || "judge.near"} · {profile?.votesCount ?? 0} rated
+            </p>
+          </button>
+          <p className="mt-2.5 text-center text-[10.5px] font-bold text-[#6F8795]">
+            loops.house · {totalProjects.toLocaleString()} NEAR ships
+          </p>
+        </div>
+      </aside>
+
+      {/* ===================================================================== */}
+      {/* CENTER STAGE: FLOATING TIKTOK TOP TABS + SNAP FEED OR LEADING VIEW    */}
+      {/* ===================================================================== */}
+      <main className="relative flex min-w-0 flex-1 flex-col overflow-hidden">
+        {/* FLOATING TOP HEADER: Exact TikTok Top Switcher ("Leading" | "AI Judge FYP") */}
+        <header className="pointer-events-none absolute inset-x-0 top-0 z-30 flex items-center justify-between px-3.5 pt-2.5 md:justify-center md:pt-3">
+          {/* Mobile Left: Track filter shortcut */}
+          <button
+            type="button"
+            onClick={() => setActiveTab("tracks")}
+            className="pointer-events-auto flex h-9 items-center gap-1 rounded-full border border-white/15 bg-[#0E171D]/75 px-3 text-[11px] font-extrabold text-white backdrop-blur-md md:hidden"
+          >
+            <Compass className="size-3.5 text-[#58CC02]" />
+            <span className="max-w-[74px] truncate">
+              {selectedTrack === "all"
+                ? "Tracks"
+                : trackBySlug.get(selectedTrack)?.emoji || "Track"}
+            </span>
+          </button>
+
+          {/* Center TikTok Top Tab Switcher: Leading | AI Judge FYP */}
+          <div className="pointer-events-auto inline-flex items-center gap-1 rounded-full border-2 border-[#2A3E49] bg-[#0E171D]/85 p-1 shadow-xl backdrop-blur-xl">
+            <button
+              type="button"
+              onClick={() => setActiveTab("leading")}
+              className={`rounded-full px-3.5 py-1.5 font-display text-[13.5px] font-bold transition ${
+                activeTab === "leading"
+                  ? "bg-[#FFC800] text-[#291E00] shadow"
+                  : "text-[#9EB3BF] hover:text-white"
+              }`}
+            >
+              🏆 Leading
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setPinSlug("");
+                setActiveTab("fyp");
+              }}
+              className={`rounded-full px-3.5 py-1.5 font-display text-[13.5px] font-bold transition ${
+                activeTab === "fyp"
+                  ? "bg-[#58CC02] text-[#0B1C04] shadow"
+                  : "text-[#9EB3BF] hover:text-white"
+              }`}
+            >
+              ✨ AI Judge FYP
+            </button>
+            {selectedTrack !== "all" && isFeedView && (
+              <button
+                type="button"
+                onClick={() => setSelectedTrack("all")}
+                className="inline-flex items-center gap-1 rounded-full bg-[#1CB0F6]/20 px-2.5 py-1 text-[11px] font-extrabold text-[#7AD9FF] hover:bg-[#1CB0F6]/35"
+                title="Clear track filter"
+              >
+                <span>{trackBySlug.get(selectedTrack)?.emoji}</span>
+                <X className="size-3" />
+              </button>
+            )}
+          </div>
+
+          {/* Mobile Right: Search button */}
+          <button
+            type="button"
+            onClick={() => setSearchOpen(true)}
+            aria-label="Search projects"
+            className="pointer-events-auto flex size-9 items-center justify-center rounded-full border border-white/15 bg-[#0E171D]/75 text-white backdrop-blur-md md:hidden"
+          >
+            <Search className="size-4 text-[#58CC02]" strokeWidth={2.8} />
+          </button>
+        </header>
+
+        {/* Active View Content */}
+        {isFeedView && (
+          <div className="relative h-full w-full pb-[64px] md:pb-0">
+            {loadingFeed ? (
+              <div className="flex h-full w-full flex-col items-center justify-center gap-4 px-6 text-center">
+                <NearstarterMascot size={68} mood="thinking" className="animate-bounce" />
+                <div>
+                  <p className="font-display text-[22px] font-bold text-white">
+                    Warming up the AI Judge FYP...
+                  </p>
+                  <p className="mt-1 text-[13px] font-semibold text-[#9EB3BF]">
+                    Ranking {totalProjects.toLocaleString()} NEAR Hackathon projects against official loops.house criteria
+                  </p>
+                </div>
+              </div>
+            ) : feedError ? (
+              <div className="flex h-full w-full flex-col items-center justify-center gap-4 px-6 text-center">
+                <p className="font-display text-[20px] font-bold text-[#FF4B4B]">
+                  Couldn&apos;t load the feed
+                </p>
+                <p className="max-w-sm text-[13px] font-semibold text-[#9EB3BF]">{feedError}</p>
+                <button
+                  type="button"
+                  onClick={() => void loadInitialFeed()}
+                  className="btn-duo btn-duo-green h-11 px-6 text-[14px]"
+                >
+                  Retry FYP
+                </button>
+              </div>
+            ) : feed.length === 0 ? (
+              <div className="flex h-full w-full flex-col items-center justify-center gap-4 px-6 text-center">
+                <NearstarterMascot size={60} mood="thinking" />
+                <p className="font-display text-[22px] font-bold text-white">
+                  {activeTab === "disputed"
+                    ? "No disputed AI verdicts yet!"
+                    : "No projects match this filter"}
+                </p>
+                <p className="max-w-sm text-[13px] font-semibold text-[#9EB3BF]">
+                  {activeTab === "disputed"
+                    ? "Scroll the AI Judge FYP and tap ✗ AI Wrong whenever you catch an unfair score — disputed ships show up right here!"
+                    : "Try switching back to All 13 Tracks."}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedTrack("all");
+                    setActiveTab("fyp");
+                  }}
+                  className="btn-duo btn-duo-green h-11 px-6 text-[14px]"
+                >
+                  Back to AI Judge FYP
+                </button>
+              </div>
+            ) : (
+              <>
+                {/* EXACT TIKTOK VERTICAL FULL-VIEWPORT SNAP CONTAINER */}
+                <div
+                  ref={scrollRef}
+                  className="no-scrollbar h-full w-full snap-y snap-mandatory overflow-y-scroll scroll-smooth"
+                >
+                  {feed.map((project, index) => {
+                    const tr = trackBySlug.get(project.primaryTrack) ?? FALLBACK_TRACK;
+                    return (
+                      <div
+                        key={project.id}
+                        data-reel-index={index}
+                        ref={(el) => {
+                          if (el) cardRefs.current.set(index, el);
+                          else cardRefs.current.delete(index);
+                        }}
+                        className="flex h-full w-full shrink-0 snap-start snap-always items-center justify-center md:px-4 md:py-3.5"
+                      >
+                        <ProjectReelCard
+                          project={project}
+                          track={tr}
+                          isActive={index === activeIndex}
+                          isNearActive={Math.abs(index - activeIndex) <= 1}
+                          muted={muted}
+                          onToggleMute={() => setMuted((m) => !m)}
+                          voting={Boolean(votingMap[project.id])}
+                          xpPop={
+                            xpPop && xpPop.projectId === project.id
+                              ? { key: xpPop.key, label: xpPop.label }
+                              : null
+                          }
+                          onVote={handleVote}
+                          onOpenComments={() => setDrawer((d) => (d === "comments" ? "none" : "comments"))}
+                          onOpenRubric={() => setDrawer((d) => (d === "rubric" ? "none" : "rubric"))}
+                          onShare={handleShare}
+                        />
+                      </div>
+                    );
+                  })}
+
+                  {loadingMore && (
+                    <div className="flex h-24 snap-start items-center justify-center gap-2 text-[13px] font-extrabold text-[#9EB3BF]">
+                      <Sparkles className="size-4 animate-spin text-[#58CC02]" />
+                      <span>Ranking more NEAR Hackathon ships...</span>
+                    </div>
+                  )}
+                </div>
+
+                {/* DESKTOP FAR-RIGHT TIKTOK UP / DOWN NAVIGATION CHEVRONS */}
+                <div className="pointer-events-none absolute right-4 top-1/2 z-20 hidden -translate-y-1/2 flex-col gap-2.5 md:flex">
+                  <button
+                    type="button"
+                    disabled={activeIndex <= 0}
+                    onClick={() => scrollToIndex(activeIndex - 1)}
+                    aria-label="Previous project"
+                    className="pointer-events-auto flex size-11 items-center justify-center rounded-full border-2 border-b-4 border-[#2A3E49] bg-[#131F24]/90 text-white shadow-lg transition hover:border-[#58CC02] hover:text-[#58CC02] active:translate-y-[2px] disabled:opacity-30"
+                  >
+                    <ChevronUp className="size-6" strokeWidth={2.8} />
+                  </button>
+                  <button
+                    type="button"
+                    disabled={activeIndex >= feed.length - 1}
+                    onClick={() => scrollToIndex(activeIndex + 1)}
+                    aria-label="Next project"
+                    className="pointer-events-auto flex size-11 items-center justify-center rounded-full border-2 border-b-4 border-[#2A3E49] bg-[#131F24]/90 text-white shadow-lg transition hover:border-[#58CC02] hover:text-[#58CC02] active:translate-y-[2px] disabled:opacity-30"
+                  >
+                    <ChevronDown className="size-6" strokeWidth={2.8} />
+                  </button>
+                  <span className="text-center text-[10px] font-extrabold tabular-nums text-[#6F8795]">
+                    {activeIndex + 1}/{feed.length}
+                  </span>
+                </div>
+              </>
+            )}
+          </div>
+        )}
+
+        {activeTab === "leading" && (
+          <LeadingView
+            tracks={tracks}
+            trackStats={trackStats}
+            selectedTrack={selectedTrack}
+            onSelectTrack={setSelectedTrack}
+            onJumpToProject={handleJumpToProject}
+          />
+        )}
+
+        {activeTab === "tracks" && (
+          <TracksView
+            tracks={tracks}
+            stats={trackStats}
+            grandPrizeCriteria={grandCriteria}
+            onLaunchTrack={handleLaunchTrack}
+          />
+        )}
+
+        {activeTab === "profile" && (
+          <ProfileView
+            onJumpToProject={handleJumpToProject}
+            onProfileUpdated={setProfile}
+          />
+        )}
+      </main>
+
+      {/* ===================================================================== */}
+      {/* TIKTOK COMMENTS OR LOOPS.HOUSE RUBRIC DRAWER                          */}
+      {/* (Docked right on lg+, Slide-up sheet on mobile/tablet!)               */}
+      {/* ===================================================================== */}
+      {isFeedView && activeProject && drawer === "comments" && (
+        <CommentsDrawer
+          project={activeProject}
+          onClose={() => setDrawer("none")}
+          onCommentPosted={handleCommentPosted}
+        />
+      )}
+
+      {isFeedView && activeProject && drawer === "rubric" && (
+        <RubricDrawer
+          project={activeProject}
+          track={activeTrackMeta}
+          onClose={() => setDrawer("none")}
+          onVote={(v) => void handleVote(activeProject, v)}
+        />
+      )}
+
+      {/* ===================================================================== */}
+      {/* MOBILE FIXED 5-TAB TIKTOK BOTTOM NAVIGATION BAR                       */}
+      {/* ===================================================================== */}
+      <nav
+        aria-label="Mobile navigation"
+        className="fixed inset-x-0 bottom-0 z-40 flex h-[64px] items-center justify-around border-t-2 border-[#20323C] bg-[#0E171D]/95 px-1 pb-[env(safe-area-inset-bottom)] backdrop-blur-xl md:hidden"
+      >
+        <button
+          type="button"
+          onClick={() => {
+            setPinSlug("");
+            setActiveTab("fyp");
+          }}
+          className={`flex flex-1 flex-col items-center gap-0.5 py-1 ${
+            activeTab === "fyp" ? "text-[#58CC02]" : "text-[#9EB3BF]"
+          }`}
+        >
+          <Sparkles className="size-5" strokeWidth={2.5} />
+          <span className="text-[10px] font-extrabold">For You</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab("leading")}
+          className={`flex flex-1 flex-col items-center gap-0.5 py-1 ${
+            activeTab === "leading" ? "text-[#FFC800]" : "text-[#9EB3BF]"
+          }`}
+        >
+          <Trophy className="size-5" strokeWidth={2.5} />
+          <span className="text-[10px] font-extrabold">Leading</span>
+        </button>
+
+        {/* Center TikTok-iconic tactile Duolingo Judge Pill */}
+        <button
+          type="button"
+          onClick={() => {
+            if (!isFeedView) {
+              setActiveTab("fyp");
+            } else {
+              setDrawer((d) => (d === "rubric" ? "none" : "rubric"));
+            }
+          }}
+          aria-label="Inspect AI Judge Rubric"
+          className="btn-duo btn-duo-green mx-1 h-10 w-14 rounded-2xl"
+        >
+          <Scale className="size-5" strokeWidth={2.8} />
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab("disputed")}
+          className={`flex flex-1 flex-col items-center gap-0.5 py-1 ${
+            activeTab === "disputed" ? "text-[#FF4B4B]" : "text-[#9EB3BF]"
+          }`}
+        >
+          <Flame className="size-5" strokeWidth={2.5} />
+          <span className="text-[10px] font-extrabold">Disputed</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab("profile")}
+          className={`flex flex-1 flex-col items-center gap-0.5 py-1 ${
+            activeTab === "profile" ? "text-[#CE82FF]" : "text-[#9EB3BF]"
+          }`}
+        >
+          <User className="size-5" strokeWidth={2.5} />
+          <span className="text-[10px] font-extrabold">Profile</span>
+        </button>
+      </nav>
+
+      {/* Search Overlay Modal */}
+      {searchOpen && (
+        <SearchOverlay
+          tracks={tracks}
+          onClose={() => setSearchOpen(false)}
+          onSelectProject={handleJumpToProject}
+        />
+      )}
+
+      {/* Subtle Toast Banner */}
+      {toast && (
+        <div className="fixed bottom-20 left-1/2 z-50 -translate-x-1/2 rounded-2xl border-2 border-[#58CC02] bg-[#131F24] px-4 py-2 text-[13px] font-extrabold text-white shadow-2xl md:bottom-6">
+          {toast}
+        </div>
+      )}
+    </div>
+  );
+}

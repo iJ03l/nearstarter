@@ -1,0 +1,30 @@
+# Dependencies
+node_modules/
+.pnpm-store/
+
+# Build outputs
+.next/
+.vinext/
+*.tsbuildinfo
+dist/
+out/
+.wrangler/
+.cloudflare/
+
+# Local SQLite databases & logs
+services/api/bin/
+services/api/data/*.db
+services/api/data/*.db-wal
+services/api/data/*.db-shm
+*.log
+
+# Environment secrets
+.env
+.env.local
+.env.*.local
+.dev.vars
+.dev.vars.*
+
+# OS / Editor
+.DS_Store
+Thumbs.db

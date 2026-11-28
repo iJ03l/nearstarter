@@ -1,0 +1,664 @@
+package server
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/iJ03l/nearstarter/services/api/internal/fyp"
+	"github.com/iJ03l/nearstarter/services/api/internal/judge"
+	"github.com/iJ03l/nearstarter/services/api/internal/loops"
+	"github.com/iJ03l/nearstarter/services/api/internal/rubric"
+	"github.com/iJ03l/nearstarter/services/api/internal/store"
+	"github.com/iJ03l/nearstarter/services/api/internal/xmedia"
+)
+
+type API struct {
+	store store.Store
+	judge *judge.Engine
+	media *xmedia.Resolver
+	loops *loops.Client
+	mux   *http.ServeMux
+}
+
+func New(st store.Store, je *judge.Engine) *API {
+	a := &API{
+		store: st,
+		judge: je,
+		media: xmedia.NewResolver(st),
+		loops: loops.NewClient(),
+		mux:   http.NewServeMux(),
+	}
+	a.registerRoutes()
+	return a
+}
+
+func (a *API) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	// CORS headers for local dev & Cloudflare Worker cross-origin support
+	w.Header().Set("Access-Control-Allow-Origin", "*")
+	w.Header().Set("Access-Control-Allow-Methods", "GET, HEAD, POST, PATCH, OPTIONS")
+	w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Range, X-User-Id, X-User-Handle, Authorization")
+	if r.Method == http.MethodOptions {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	a.mux.ServeHTTP(w, r)
+}
+
+func (a *API) registerRoutes() {
+	a.mux.HandleFunc("GET /health", a.handleHealth)
+	a.mux.HandleFunc("GET /api/health", a.handleHealth)
+	a.mux.HandleFunc("GET /api/feed", a.handleFeed)
+	a.mux.HandleFunc("GET /api/leading", a.handleLeading)
+	a.mux.HandleFunc("GET /api/tracks", a.handleTracks)
+	a.mux.HandleFunc("GET /api/rubric", a.handleRubric)
+	a.mux.HandleFunc("GET /api/search", a.handleSearch)
+	a.mux.HandleFunc("GET /api/projects/{slug}", a.handleGetProject)
+	a.mux.HandleFunc("GET /api/projects/{slug}/media", a.handleGetProjectMedia)
+	a.mux.HandleFunc("GET /api/media/stream", a.media.HandleStreamProxy)
+	a.mux.HandleFunc("HEAD /api/media/stream", a.media.HandleStreamProxy)
+	a.mux.HandleFunc("POST /api/projects/{slug}/verdict", a.handleVerdict)
+	a.mux.HandleFunc("GET /api/projects/{slug}/comments", a.handleListComments)
+	a.mux.HandleFunc("POST /api/projects/{slug}/comments", a.handleCreateComment)
+	a.mux.HandleFunc("POST /api/comments/{id}/like", a.handleToggleCommentLike)
+	a.mux.HandleFunc("POST /api/engagement", a.handleEngagement)
+	a.mux.HandleFunc("GET /api/profile", a.handleGetProfile)
+	a.mux.HandleFunc("PATCH /api/profile", a.handleUpdateProfile)
+	a.mux.HandleFunc("POST /api/admin/sync", a.handleAdminSync)
+}
+
+func getUserID(r *http.Request) string {
+	if id := strings.TrimSpace(r.Header.Get("X-User-Id")); id != "" {
+		return id
+	}
+	if id := strings.TrimSpace(r.URL.Query().Get("userId")); id != "" {
+		return id
+	}
+	return "guest-viewer"
+}
+
+func getUserHandle(r *http.Request) string {
+	return strings.TrimSpace(r.Header.Get("X-User-Handle"))
+}
+
+func (a *API) handleHealth(w http.ResponseWriter, r *http.Request) {
+	count, _ := a.store.CountProjects(r.Context())
+	writeJSON(w, http.StatusOK, map[string]any{
+		"status":        "ok",
+		"service":       "nearstarter-api",
+		"runtime":       "go-cloudflare",
+		"projectsCount": count,
+		"judgeId":       judge.CanonicalJudgeID,
+		"timestamp":     time.Now().UTC().Format(time.RFC3339),
+	})
+}
+
+func (a *API) handleTracks(w http.ResponseWriter, r *http.Request) {
+	stats, err := a.store.GetTrackStats(r.Context())
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"tracks":             rubric.Tracks,
+		"stats":              stats,
+		"grandPrizeCriteria": rubric.GrandPrizeCriteria,
+		"prizePoolUsd":       250000,
+	})
+}
+
+func (a *API) handleRubric(w http.ResponseWriter, r *http.Request) {
+	trackSlug := r.URL.Query().Get("track")
+	if trackSlug != "" {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"track":              rubric.GetTrack(trackSlug),
+			"grandPrizeCriteria": rubric.GrandPrizeCriteria,
+		})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"grandPrizeCriteria": rubric.GrandPrizeCriteria,
+		"tracks":             rubric.Tracks,
+	})
+}
+
+// handleFeed serves the TikTok-style AI Judge For-You-Page (FYP) feed.
+// Each returned project is hydrated with its 1 canonical cached AI Judge verdict.
+func (a *API) handleFeed(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	userID := getUserID(r)
+	q := r.URL.Query()
+
+	mode := q.Get("mode")
+	if mode == "" {
+		mode = "fyp"
+	}
+	trackSlug := q.Get("track")
+	if trackSlug == "all" {
+		trackSlug = ""
+	}
+	sessionSeed := q.Get("seed")
+	if sessionSeed == "" {
+		sessionSeed = time.Now().UTC().Format("2006-01-02")
+	}
+	limit := parseIntParam(q.Get("limit"), 8, 1, 20)
+	pinSlug := strings.TrimSpace(q.Get("pin"))
+
+	exclude := make(map[string]bool)
+	if rawEx := strings.TrimSpace(q.Get("exclude")); rawEx != "" {
+		for _, id := range strings.Split(rawEx, ",") {
+			id = strings.TrimSpace(id)
+			if id != "" {
+				exclude[id] = true
+			}
+		}
+	}
+
+	candidates, err := a.store.ListCandidateProjects(ctx, trackSlug, 360)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	// Ensure pinned project is in candidates even if outside top window
+	if pinSlug != "" {
+		found := false
+		for _, c := range candidates {
+			if c.Slug == pinSlug || c.ID == pinSlug {
+				found = true
+				break
+			}
+		}
+		if !found {
+			if pinned, err := a.store.GetProjectBySlug(ctx, pinSlug, userID); err == nil && pinned != nil {
+				candidates = append([]store.Project{*pinned}, candidates...)
+			}
+		}
+	}
+
+	signals, _ := a.store.GetUserSignalSummary(ctx, userID)
+	ranked := fyp.Rank(candidates, signals, fyp.RankOptions{
+		UserID:       userID,
+		SessionSeed:  sessionSeed,
+		Mode:         mode,
+		TrackSlug:    trackSlug,
+		Limit:        limit,
+		ExcludeIDs:   exclude,
+		PinProjectID: pinSlug,
+	})
+
+	// Concurrently hydrate cached 1-AI-Judge verdicts AND playable X video/iframe media
+	var wg sync.WaitGroup
+	for i := range ranked {
+		wg.Add(2)
+		go func(idx int) {
+			defer wg.Done()
+			j, err := a.judge.EvaluateOrCached(ctx, &ranked[idx])
+			if err == nil && j != nil {
+				ranked[idx].AIJudgement = j
+				score := j.OverallScore
+				ranked[idx].AIScore = &score
+			}
+		}(i)
+		go func(idx int) {
+			defer wg.Done()
+			mCtx, cancel := context.WithTimeout(ctx, 3500*time.Millisecond)
+			defer cancel()
+			ranked[idx].Media = a.media.ResolveOrCached(mCtx, &ranked[idx])
+		}(i)
+	}
+	wg.Wait()
+
+	totalProjects, _ := a.store.CountProjects(ctx)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"items":         ranked,
+		"mode":          mode,
+		"track":         trackSlug,
+		"totalProjects": totalProjects,
+		"hasMore":       len(ranked) >= limit,
+	})
+}
+
+// handleLeading serves the "Leading" leaderboard tab alongside the AI Judge FYP.
+func (a *API) handleLeading(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	userID := getUserID(r)
+	q := r.URL.Query()
+
+	sortBy := q.Get("sort")
+	if sortBy == "" {
+		sortBy = "composite"
+	}
+	trackSlug := q.Get("track")
+	limit := parseIntParam(q.Get("limit"), 25, 1, 100)
+	offset := parseIntParam(q.Get("offset"), 0, 0, 10000)
+
+	entries, total, err := a.store.GetLeaderboard(ctx, sortBy, trackSlug, userID, limit, offset)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	// If leaderboard is empty because no projects have been judged in this track yet,
+	// eagerly judge top 6 candidates so the Leading tab is never empty!
+	if len(entries) == 0 && offset == 0 && sortBy != "disputed" {
+		cands, _ := a.store.ListCandidateProjects(ctx, trackSlug, 6)
+		var wg sync.WaitGroup
+		for i := range cands {
+			wg.Add(1)
+			go func(idx int) {
+				defer wg.Done()
+				_, _ = a.judge.EvaluateOrCached(ctx, &cands[idx])
+			}(i)
+		}
+		wg.Wait()
+		entries, total, _ = a.store.GetLeaderboard(ctx, sortBy, trackSlug, userID, limit, offset)
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"entries": entries,
+		"total":   total,
+		"sort":    sortBy,
+		"track":   trackSlug,
+	})
+}
+
+func (a *API) handleSearch(w http.ResponseWriter, r *http.Request) {
+	q := strings.TrimSpace(r.URL.Query().Get("q"))
+	track := strings.TrimSpace(r.URL.Query().Get("track"))
+	limit := parseIntParam(r.URL.Query().Get("limit"), 20, 1, 50)
+	offset := parseIntParam(r.URL.Query().Get("offset"), 0, 0, 5000)
+
+	items, total, err := a.store.SearchProjects(r.Context(), q, track, limit, offset)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"items": items,
+		"total": total,
+		"query": q,
+	})
+}
+
+func (a *API) handleGetProject(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	slug := r.PathValue("slug")
+	userID := getUserID(r)
+
+	p, err := a.store.GetProjectBySlug(ctx, slug, userID)
+	if errors.Is(err, store.ErrNotFound) {
+		writeErr(w, http.StatusNotFound, "project not found")
+		return
+	}
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	var wg sync.WaitGroup
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		if p.AIJudgement == nil {
+			if j, err := a.judge.EvaluateOrCached(ctx, p); err == nil && j != nil {
+				p.AIJudgement = j
+				score := j.OverallScore
+				p.AIScore = &score
+			}
+		}
+	}()
+	go func() {
+		defer wg.Done()
+		mCtx, cancel := context.WithTimeout(ctx, 4*time.Second)
+		defer cancel()
+		p.Media = a.media.ResolveOrCached(mCtx, p)
+	}()
+	wg.Wait()
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"project": p,
+		"track":   rubric.GetTrack(p.PrimaryTrack),
+	})
+}
+
+func (a *API) handleGetProjectMedia(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	slug := r.PathValue("slug")
+	p, err := a.store.GetProjectBySlug(ctx, slug, getUserID(r))
+	if errors.Is(err, store.ErrNotFound) {
+		writeErr(w, http.StatusNotFound, "project not found")
+		return
+	}
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	mCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	media := a.media.ResolveOrCached(mCtx, p)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"media": media,
+	})
+}
+
+func (a *API) handleVerdict(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	slug := r.PathValue("slug")
+	userID := getUserID(r)
+
+	p, err := a.store.GetProjectBySlug(ctx, slug, userID)
+	if errors.Is(err, store.ErrNotFound) {
+		writeErr(w, http.StatusNotFound, "project not found")
+		return
+	}
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	var req struct {
+		Verdict string `json:"verdict"` // "correct" | "incorrect"
+		Reason  string `json:"reason"`
+		Handle  string `json:"handle"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8192)).Decode(&req); err != nil {
+		writeErr(w, http.StatusBadRequest, "invalid json body")
+		return
+	}
+	if req.Verdict != "correct" && req.Verdict != "incorrect" {
+		writeErr(w, http.StatusBadRequest, "verdict must be 'correct' or 'incorrect'")
+		return
+	}
+	handle := req.Handle
+	if handle == "" {
+		handle = getUserHandle(r)
+	}
+
+	correctCount, incorrectCount, xpDelta, err := a.store.UpsertHumanVerdict(ctx, store.HumanVerdict{
+		ProjectID:  p.ID,
+		UserID:     userID,
+		UserHandle: handle,
+		Verdict:    req.Verdict,
+		Reason:     strings.TrimSpace(req.Reason),
+	})
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	evType := "verdict_correct"
+	if req.Verdict == "incorrect" {
+		evType = "verdict_incorrect"
+	}
+	_ = a.store.RecordEngagement(ctx, store.EngagementEvent{
+		UserID:    userID,
+		ProjectID: p.ID,
+		EventType: evType,
+		TrackSlug: p.PrimaryTrack,
+	})
+
+	profile, _ := a.store.GetOrCreateUserProfile(ctx, userID, handle)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"projectId":           p.ID,
+		"slug":                p.Slug,
+		"userVerdict":         req.Verdict,
+		"humanCorrectCount":   correctCount,
+		"humanIncorrectCount": incorrectCount,
+		"xpDelta":             xpDelta,
+		"profile":             profile,
+	})
+}
+
+func (a *API) handleListComments(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	slug := r.PathValue("slug")
+	userID := getUserID(r)
+
+	p, err := a.store.GetProjectBySlug(ctx, slug, userID)
+	if errors.Is(err, store.ErrNotFound) {
+		writeErr(w, http.StatusNotFound, "project not found")
+		return
+	}
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	sortBy := r.URL.Query().Get("sort")
+	limit := parseIntParam(r.URL.Query().Get("limit"), 30, 1, 100)
+	offset := parseIntParam(r.URL.Query().Get("offset"), 0, 0, 5000)
+
+	comments, total, err := a.store.ListComments(ctx, p.ID, userID, sortBy, limit, offset)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"comments": comments,
+		"total":    total,
+	})
+}
+
+func (a *API) handleCreateComment(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	slug := r.PathValue("slug")
+	userID := getUserID(r)
+
+	p, err := a.store.GetProjectBySlug(ctx, slug, userID)
+	if errors.Is(err, store.ErrNotFound) {
+		writeErr(w, http.StatusNotFound, "project not found")
+		return
+	}
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	var req struct {
+		Body     string `json:"body"`
+		ParentID string `json:"parentId"`
+		Handle   string `json:"handle"`
+		Color    string `json:"color"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8192)).Decode(&req); err != nil {
+		writeErr(w, http.StatusBadRequest, "invalid json body")
+		return
+	}
+	body := strings.TrimSpace(req.Body)
+	if len(body) < 1 || len(body) > 600 {
+		writeErr(w, http.StatusBadRequest, "comment must be between 1 and 600 characters")
+		return
+	}
+	handle := req.Handle
+	if handle == "" {
+		handle = getUserHandle(r)
+	}
+	if handle == "" {
+		if prof, err := a.store.GetOrCreateUserProfile(ctx, userID, ""); err == nil && prof != nil {
+			handle = prof.Handle
+			if req.Color == "" {
+				req.Color = prof.AvatarColor
+			}
+		}
+	}
+
+	c, err := a.store.CreateComment(ctx, p.ID, strings.TrimSpace(req.ParentID), userID, handle, req.Color, body)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	_ = a.store.RecordEngagement(ctx, store.EngagementEvent{
+		UserID:    userID,
+		ProjectID: p.ID,
+		EventType: "comment",
+		TrackSlug: p.PrimaryTrack,
+	})
+
+	writeJSON(w, http.StatusCreated, map[string]any{
+		"comment": c,
+		"xpDelta": 10,
+	})
+}
+
+func (a *API) handleToggleCommentLike(w http.ResponseWriter, r *http.Request) {
+	commentID := r.PathValue("id")
+	userID := getUserID(r)
+	liked, count, err := a.store.ToggleCommentLike(r.Context(), commentID, userID)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"commentId":  commentID,
+		"likedByMe":  liked,
+		"likesCount": count,
+	})
+}
+
+func (a *API) handleEngagement(w http.ResponseWriter, r *http.Request) {
+	userID := getUserID(r)
+	var req struct {
+		ProjectID string `json:"projectId"`
+		EventType string `json:"eventType"`
+		WatchMS   int64  `json:"watchMs"`
+		TrackSlug string `json:"trackSlug"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&req); err != nil {
+		writeErr(w, http.StatusBadRequest, "invalid json")
+		return
+	}
+	if req.ProjectID == "" || req.EventType == "" {
+		writeErr(w, http.StatusBadRequest, "projectId and eventType required")
+		return
+	}
+	_ = a.store.RecordEngagement(r.Context(), store.EngagementEvent{
+		UserID:    userID,
+		ProjectID: req.ProjectID,
+		EventType: req.EventType,
+		WatchMS:   req.WatchMS,
+		TrackSlug: req.TrackSlug,
+	})
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+func (a *API) handleGetProfile(w http.ResponseWriter, r *http.Request) {
+	userID := getUserID(r)
+	profile, err := a.store.GetOrCreateUserProfile(r.Context(), userID, getUserHandle(r))
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	activity, _ := a.store.GetUserActivity(r.Context(), userID, 25)
+	signals, _ := a.store.GetUserSignalSummary(r.Context(), userID)
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"profile":       profile,
+		"votedProjects": activity,
+		"trackAffinity": signals.TrackAffinity,
+	})
+}
+
+func (a *API) handleUpdateProfile(w http.ResponseWriter, r *http.Request) {
+	userID := getUserID(r)
+	var req struct {
+		Handle      string `json:"handle"`
+		AvatarColor string `json:"avatarColor"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&req); err != nil {
+		writeErr(w, http.StatusBadRequest, "invalid json")
+		return
+	}
+	profile, err := a.store.UpdateUserHandle(r.Context(), userID, req.Handle, req.AvatarColor)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"profile": profile})
+}
+
+// handleAdminSync pulls the latest page(s) of NEAR Hackathon projects live from loops.house.
+func (a *API) handleAdminSync(w http.ResponseWriter, r *http.Request) {
+	pages := parseIntParam(r.URL.Query().Get("pages"), 2, 1, 20)
+	ctx := r.Context()
+	var synced []loops.ProjectDetail
+	for p := 1; p <= pages; p++ {
+		res, err := a.loops.FetchListPage(ctx, loops.NearEventSlug, p)
+		if err != nil {
+			continue
+		}
+		for _, row := range res.Rows {
+			if det, err := a.loops.FetchProjectDetail(ctx, row); err == nil && det != nil {
+				synced = append(synced, *det)
+			}
+		}
+	}
+	n, err := a.store.BulkUpsertProjects(ctx, synced)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"synced": n,
+		"pages":  pages,
+	})
+}
+
+func parseIntParam(raw string, def, minVal, maxVal int) int {
+	if raw == "" {
+		return def
+	}
+	v, err := strconv.Atoi(raw)
+	if err != nil {
+		return def
+	}
+	if v < minVal {
+		return minVal
+	}
+	if v > maxVal {
+		return maxVal
+	}
+	return v
+}
+
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+func writeErr(w http.ResponseWriter, status int, msg string) {
+	writeJSON(w, status, map[string]any{"error": msg})
+}
+
+// PrewarmJudgements evaluates a small starter batch of projects on boot so the Leading tab has instant cached scores.
+func (a *API) PrewarmJudgements(ctx context.Context, count int) {
+	cands, err := a.store.ListCandidateProjects(ctx, "", count)
+	if err != nil || len(cands) == 0 {
+		return
+	}
+	sem := make(chan struct{}, 4)
+	var wg sync.WaitGroup
+	for i := range cands {
+		if cands[i].AIScore != nil {
+			continue
+		}
+		wg.Add(1)
+		sem <- struct{}{}
+		go func(p store.Project) {
+			defer wg.Done()
+			defer func() { <-sem }()
+			cCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+			defer cancel()
+			_, _ = a.judge.EvaluateOrCached(cCtx, &p)
+			_ = a.media.ResolveOrCached(cCtx, &p)
+		}(cands[i])
+	}
+	wg.Wait()
+}

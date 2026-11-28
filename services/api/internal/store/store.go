@@ -1,0 +1,1184 @@
+package store
+
+import (
+	"context"
+	"crypto/rand"
+	"database/sql"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/iJ03l/nearstarter/services/api/internal/loops"
+	"github.com/iJ03l/nearstarter/services/api/internal/rubric"
+	_ "modernc.org/sqlite"
+)
+
+var ErrNotFound = errors.New("not found")
+
+// Store defines the persistence contract implemented by SQLite (local/container) and Cloudflare D1.
+type Store interface {
+	Close() error
+	Migrate(ctx context.Context, schemaSQL string) error
+	CountProjects(ctx context.Context) (int, error)
+	BulkUpsertProjects(ctx context.Context, projects []loops.ProjectDetail) (int, error)
+	GetProjectBySlug(ctx context.Context, slug, userID string) (*Project, error)
+	GetProjectByID(ctx context.Context, id, userID string) (*Project, error)
+	ListCandidateProjects(ctx context.Context, trackSlug string, limit int) ([]Project, error)
+	SearchProjects(ctx context.Context, query, trackSlug string, limit, offset int) ([]Project, int, error)
+	GetAIJudgement(ctx context.Context, projectID string) (*AIJudgement, error)
+	SaveAIJudgement(ctx context.Context, j *AIJudgement) error
+	GetProjectMedia(ctx context.Context, projectID string) (*ProjectMedia, error)
+	SaveProjectMedia(ctx context.Context, m *ProjectMedia) error
+	UpsertHumanVerdict(ctx context.Context, v HumanVerdict) (correctCount int, incorrectCount int, xpDelta int, err error)
+	ListComments(ctx context.Context, projectID, userID, sortBy string, limit, offset int) ([]Comment, int, error)
+	CreateComment(ctx context.Context, projectID, parentID, userID, handle, color, body string) (*Comment, error)
+	ToggleCommentLike(ctx context.Context, commentID, userID string) (liked bool, likesCount int, err error)
+	RecordEngagement(ctx context.Context, ev EngagementEvent) error
+	GetUserSignalSummary(ctx context.Context, userID string) (*UserSignalSummary, error)
+	GetLeaderboard(ctx context.Context, sortBy, trackSlug, userID string, limit, offset int) ([]LeaderboardEntry, int, error)
+	GetTrackStats(ctx context.Context) ([]TrackStats, error)
+	GetOrCreateUserProfile(ctx context.Context, userID, handle string) (*UserProfile, error)
+	UpdateUserHandle(ctx context.Context, userID, handle, color string) (*UserProfile, error)
+	GetUserActivity(ctx context.Context, userID string, limit int) ([]Project, error)
+}
+
+// SQLiteStore implements Store using pure-Go SQLite (100% compatible with Cloudflare D1 SQLite dialect).
+type SQLiteStore struct {
+	db *sql.DB
+}
+
+func NewSQLiteStore(dbPath string) (*SQLiteStore, error) {
+	if dbPath != ":memory:" {
+		if err := os.MkdirAll(filepath.Dir(dbPath), 0o755); err != nil {
+			return nil, err
+		}
+	}
+	dsn := dbPath
+	if !strings.Contains(dsn, "?") && dbPath != ":memory:" {
+		dsn += "?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=foreign_keys(ON)"
+	}
+	db, err := sql.Open("sqlite", dsn)
+	if err != nil {
+		return nil, err
+	}
+	db.SetMaxOpenConns(1) // SQLite single-writer safety
+	db.SetMaxIdleConns(1)
+	return &SQLiteStore{db: db}, nil
+}
+
+func (s *SQLiteStore) Close() error {
+	return s.db.Close()
+}
+
+func (s *SQLiteStore) Migrate(ctx context.Context, schemaSQL string) error {
+	_, err := s.db.ExecContext(ctx, schemaSQL)
+	return err
+}
+
+func (s *SQLiteStore) CountProjects(ctx context.Context) (int, error) {
+	var n int
+	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM projects`).Scan(&n)
+	return n, err
+}
+
+func (s *SQLiteStore) BulkUpsertProjects(ctx context.Context, projects []loops.ProjectDetail) (int, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback()
+
+	stmt, err := tx.PrepareContext(ctx, `
+		INSERT INTO projects (
+			id, slug, name, tagline, pitch, description, logo_url, screenshot_urls_json,
+			repo_url, demo_url, video_url, links_json, team_json, won_bounties_json,
+			primary_track, tracks_json, event_slug, event_name, loops_url, is_winner,
+			enriched, submitted_at, synced_at
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT(id) DO UPDATE SET
+			slug = excluded.slug,
+			name = excluded.name,
+			tagline = excluded.tagline,
+			pitch = excluded.pitch,
+			description = CASE WHEN length(excluded.description) > length(projects.description) THEN excluded.description ELSE projects.description END,
+			logo_url = CASE WHEN excluded.logo_url != '' THEN excluded.logo_url ELSE projects.logo_url END,
+			screenshot_urls_json = CASE WHEN excluded.screenshot_urls_json != '[]' THEN excluded.screenshot_urls_json ELSE projects.screenshot_urls_json END,
+			repo_url = CASE WHEN excluded.repo_url != '' THEN excluded.repo_url ELSE projects.repo_url END,
+			demo_url = CASE WHEN excluded.demo_url != '' THEN excluded.demo_url ELSE projects.demo_url END,
+			video_url = CASE WHEN excluded.video_url != '' THEN excluded.video_url ELSE projects.video_url END,
+			links_json = CASE WHEN excluded.links_json != '[]' THEN excluded.links_json ELSE projects.links_json END,
+			team_json = CASE WHEN excluded.team_json != '[]' THEN excluded.team_json ELSE projects.team_json END,
+			won_bounties_json = excluded.won_bounties_json,
+			primary_track = excluded.primary_track,
+			tracks_json = excluded.tracks_json,
+			loops_url = excluded.loops_url,
+			is_winner = excluded.is_winner,
+			enriched = MAX(projects.enriched, excluded.enriched),
+			submitted_at = excluded.submitted_at,
+			synced_at = excluded.synced_at
+	`)
+	if err != nil {
+		return 0, err
+	}
+	defer stmt.Close()
+
+	now := time.Now().UTC().Format(time.RFC3339)
+	count := 0
+	for _, p := range projects {
+		if p.ID == "" || p.Slug == "" {
+			continue
+		}
+		primaryTrack, allTracks := rubric.ClassifyTracks(p.Name, p.Tagline, p.Description, p.RepoURL)
+		shotsJSON := marshalOr(p.ScreenshotURLs, "[]")
+		linksJSON := marshalOr(p.Links, "[]")
+		teamJSON := marshalOr(p.Team, "[]")
+		bountiesJSON := marshalOr(p.WonBounties, "[]")
+		tracksJSON := marshalOr(allTracks, `["open-innovation"]`)
+
+		isWin := 0
+		if p.IsWinner {
+			isWin = 1
+		}
+		enr := 0
+		if p.Enriched {
+			enr = 1
+		}
+		evSlug := p.EventSlug
+		if evSlug == "" {
+			evSlug = loops.NearEventSlug
+		}
+		evName := p.EventName
+		if evName == "" {
+			evName = "NEAR HACKATHON"
+		}
+		loopsURL := p.LoopsURL
+		if loopsURL == "" {
+			loopsURL = fmt.Sprintf("%s/explore-projects/%s", loops.BaseURL, p.Slug)
+		}
+
+		if _, err := stmt.ExecContext(ctx,
+			p.ID, p.Slug, p.Name, p.Tagline, p.Pitch, p.Description, p.LogoURL, shotsJSON,
+			p.RepoURL, p.DemoURL, p.VideoURL, linksJSON, teamJSON, bountiesJSON,
+			primaryTrack, tracksJSON, evSlug, evName, loopsURL, isWin,
+			enr, p.SubmittedAt, now,
+		); err != nil {
+			return count, fmt.Errorf("upsert %s: %w", p.Slug, err)
+		}
+		count++
+	}
+
+	if err := tx.Commit(); err != nil {
+		return 0, err
+	}
+	return count, nil
+}
+
+const projectSelectCols = `
+	p.id, p.slug, p.name, p.tagline, p.pitch, p.description, p.logo_url,
+	p.screenshot_urls_json, p.repo_url, p.demo_url, p.video_url,
+	p.links_json, p.team_json, p.won_bounties_json, p.primary_track, p.tracks_json,
+	p.event_slug, p.event_name, p.loops_url, p.is_winner, p.enriched, p.submitted_at,
+	p.ai_score, p.human_correct_count, p.human_incorrect_count,
+	p.comments_count, p.impressions_count, p.total_watch_ms, p.shares_count
+`
+
+type scanner interface {
+	Scan(dest ...any) error
+}
+
+func scanProject(sc scanner) (Project, error) {
+	var p Project
+	var shotsJSON, linksJSON, teamJSON, bountiesJSON, tracksJSON string
+	var isWin, enr int
+	var aiScore sql.NullFloat64
+
+	err := sc.Scan(
+		&p.ID, &p.Slug, &p.Name, &p.Tagline, &p.Pitch, &p.Description, &p.LogoURL,
+		&shotsJSON, &p.RepoURL, &p.DemoURL, &p.VideoURL,
+		&linksJSON, &teamJSON, &bountiesJSON, &p.PrimaryTrack, &tracksJSON,
+		&p.EventSlug, &p.EventName, &p.LoopsURL, &isWin, &enr, &p.SubmittedAt,
+		&aiScore, &p.HumanCorrectCount, &p.HumanIncorrectCount,
+		&p.CommentsCount, &p.ImpressionsCount, &p.TotalWatchMS, &p.SharesCount,
+	)
+	if err != nil {
+		return p, err
+	}
+	p.IsWinner = isWin == 1
+	p.Enriched = enr == 1
+	if aiScore.Valid {
+		v := aiScore.Float64
+		p.AIScore = &v
+	}
+	_ = json.Unmarshal([]byte(shotsJSON), &p.ScreenshotURLs)
+	_ = json.Unmarshal([]byte(linksJSON), &p.Links)
+	_ = json.Unmarshal([]byte(teamJSON), &p.Team)
+	_ = json.Unmarshal([]byte(bountiesJSON), &p.WonBounties)
+	_ = json.Unmarshal([]byte(tracksJSON), &p.Tracks)
+	if p.ScreenshotURLs == nil {
+		p.ScreenshotURLs = []string{}
+	}
+	if p.Links == nil {
+		p.Links = []string{}
+	}
+	if p.Team == nil {
+		p.Team = []loops.TeamMember{}
+	}
+	if p.WonBounties == nil {
+		p.WonBounties = []string{}
+	}
+	if p.Tracks == nil {
+		p.Tracks = []string{p.PrimaryTrack}
+	}
+	return p, nil
+}
+
+func (s *SQLiteStore) hydrateUserVerdictAndJudgement(ctx context.Context, p *Project, userID string) {
+	if j, err := s.GetAIJudgement(ctx, p.ID); err == nil && j != nil {
+		p.AIJudgement = j
+	}
+	if userID != "" {
+		var verdict string
+		err := s.db.QueryRowContext(ctx, `SELECT verdict FROM human_verdicts WHERE project_id = ? AND user_id = ?`, p.ID, userID).Scan(&verdict)
+		if err == nil {
+			p.UserVerdict = verdict
+		}
+	}
+}
+
+func (s *SQLiteStore) GetProjectBySlug(ctx context.Context, slug, userID string) (*Project, error) {
+	row := s.db.QueryRowContext(ctx, `SELECT `+projectSelectCols+` FROM projects p WHERE p.slug = ?`, slug)
+	p, err := scanProject(row)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	s.hydrateUserVerdictAndJudgement(ctx, &p, userID)
+	return &p, nil
+}
+
+func (s *SQLiteStore) GetProjectByID(ctx context.Context, id, userID string) (*Project, error) {
+	row := s.db.QueryRowContext(ctx, `SELECT `+projectSelectCols+` FROM projects p WHERE p.id = ?`, id)
+	p, err := scanProject(row)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	s.hydrateUserVerdictAndJudgement(ctx, &p, userID)
+	return &p, nil
+}
+
+// ListCandidateProjects retrieves a diverse pool of candidate projects for the TikTok FYP ranker.
+func (s *SQLiteStore) ListCandidateProjects(ctx context.Context, trackSlug string, limit int) ([]Project, error) {
+	if limit <= 0 || limit > 800 {
+		limit = 350
+	}
+	var rows *sql.Rows
+	var err error
+	if trackSlug != "" && trackSlug != "all" {
+		rows, err = s.db.QueryContext(ctx, `
+			SELECT `+projectSelectCols+`
+			FROM projects p
+			WHERE p.primary_track = ? OR p.tracks_json LIKE ?
+			ORDER BY
+				CASE WHEN p.ai_score IS NOT NULL THEN 0 ELSE 1 END,
+				(p.human_correct_count + p.human_incorrect_count + p.comments_count * 2) DESC,
+				CASE WHEN length(p.description) > 180 THEN 0 ELSE 1 END,
+				p.submitted_at DESC
+			LIMIT ?
+		`, trackSlug, "%"+trackSlug+"%", limit)
+	} else {
+		rows, err = s.db.QueryContext(ctx, `
+			SELECT `+projectSelectCols+`
+			FROM projects p
+			ORDER BY
+				CASE WHEN p.ai_score IS NOT NULL THEN 0 ELSE 1 END,
+				(p.human_correct_count + p.human_incorrect_count + p.comments_count * 2) DESC,
+				CASE WHEN p.repo_url != '' AND length(p.description) > 220 THEN 0 ELSE 1 END,
+				p.submitted_at DESC
+			LIMIT ?
+		`, limit)
+	}
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var out []Project
+	for rows.Next() {
+		p, err := scanProject(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}
+
+func (s *SQLiteStore) SearchProjects(ctx context.Context, query, trackSlug string, limit, offset int) ([]Project, int, error) {
+	if limit <= 0 || limit > 60 {
+		limit = 20
+	}
+	if offset < 0 {
+		offset = 0
+	}
+	like := "%" + strings.TrimSpace(query) + "%"
+	where := `WHERE (p.name LIKE ? OR p.description LIKE ? OR p.slug LIKE ? OR p.repo_url LIKE ? OR p.team_json LIKE ?)`
+	args := []any{like, like, like, like, like}
+	if trackSlug != "" && trackSlug != "all" {
+		where += ` AND (p.primary_track = ? OR p.tracks_json LIKE ?)`
+		args = append(args, trackSlug, "%"+trackSlug+"%")
+	}
+
+	var total int
+	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM projects p `+where, args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+
+	qArgs := append(append([]any{}, args...), limit, offset)
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT `+projectSelectCols+`
+		FROM projects p `+where+`
+		ORDER BY
+			CASE WHEN lower(p.name) LIKE lower(?) THEN 0 ELSE 1 END,
+			COALESCE(p.ai_score, -1) DESC,
+			(p.human_correct_count + p.human_incorrect_count) DESC,
+			p.submitted_at DESC
+		LIMIT ? OFFSET ?
+	`, append(append([]any{}, args...), strings.TrimSpace(query)+"%", limit, offset)...)
+	_ = qArgs
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+
+	var out []Project
+	for rows.Next() {
+		p, err := scanProject(rows)
+		if err != nil {
+			return nil, 0, err
+		}
+		out = append(out, p)
+	}
+	return out, total, rows.Err()
+}
+
+func (s *SQLiteStore) GetAIJudgement(ctx context.Context, projectID string) (*AIJudgement, error) {
+	var j AIJudgement
+	var trackCritJSON, grandCritJSON, strengthsJSON, weaknessesJSON, markersJSON, repoEvJSON string
+
+	err := s.db.QueryRowContext(ctx, `
+		SELECT project_id, judge_id, model_name, engine_mode, track_slug,
+		       overall_score, grand_prize_score, verdict_tier, headline, summary,
+		       track_criteria_json, grand_prize_criteria_json, strengths_json,
+		       weaknesses_json, tech_markers_found_json, repo_evidence_json, judged_at
+		FROM ai_judgements WHERE project_id = ?
+	`, projectID).Scan(
+		&j.ProjectID, &j.JudgeID, &j.ModelName, &j.EngineMode, &j.TrackSlug,
+		&j.OverallScore, &j.GrandPrizeScore, &j.VerdictTier, &j.Headline, &j.Summary,
+		&trackCritJSON, &grandCritJSON, &strengthsJSON,
+		&weaknessesJSON, &markersJSON, &repoEvJSON, &j.JudgedAt,
+	)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	_ = json.Unmarshal([]byte(trackCritJSON), &j.TrackCriteria)
+	_ = json.Unmarshal([]byte(grandCritJSON), &j.GrandPrizeCriteria)
+	_ = json.Unmarshal([]byte(strengthsJSON), &j.Strengths)
+	_ = json.Unmarshal([]byte(weaknessesJSON), &j.Weaknesses)
+	_ = json.Unmarshal([]byte(markersJSON), &j.TechMarkersFound)
+	_ = json.Unmarshal([]byte(repoEvJSON), &j.RepoEvidence)
+	j.Cached = true
+	return &j, nil
+}
+
+// SaveAIJudgement stores the canonical 1-AI-Judge result using INSERT OR IGNORE so the first judge verdict stays immutable and cached for everyone.
+func (s *SQLiteStore) SaveAIJudgement(ctx context.Context, j *AIJudgement) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	_, err = tx.ExecContext(ctx, `
+		INSERT OR IGNORE INTO ai_judgements (
+			project_id, judge_id, model_name, engine_mode, track_slug,
+			overall_score, grand_prize_score, verdict_tier, headline, summary,
+			track_criteria_json, grand_prize_criteria_json, strengths_json,
+			weaknesses_json, tech_markers_found_json, repo_evidence_json, judged_at
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	`,
+		j.ProjectID, j.JudgeID, j.ModelName, j.EngineMode, j.TrackSlug,
+		j.OverallScore, j.GrandPrizeScore, j.VerdictTier, j.Headline, j.Summary,
+		marshalOr(j.TrackCriteria, "[]"),
+		marshalOr(j.GrandPrizeCriteria, "[]"),
+		marshalOr(j.Strengths, "[]"),
+		marshalOr(j.Weaknesses, "[]"),
+		marshalOr(j.TechMarkersFound, "[]"),
+		marshalOr(j.RepoEvidence, "{}"),
+		j.JudgedAt,
+	)
+	if err != nil {
+		return err
+	}
+
+	_, err = tx.ExecContext(ctx, `
+		UPDATE projects SET ai_score = (SELECT overall_score FROM ai_judgements WHERE project_id = ?)
+		WHERE id = ?
+	`, j.ProjectID, j.ProjectID)
+	if err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func (s *SQLiteStore) UpsertHumanVerdict(ctx context.Context, v HumanVerdict) (int, int, int, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, 0, 0, err
+	}
+	defer tx.Rollback()
+
+	var existing string
+	err = tx.QueryRowContext(ctx, `SELECT verdict FROM human_verdicts WHERE project_id = ? AND user_id = ?`, v.ProjectID, v.UserID).Scan(&existing)
+	isNew := errors.Is(err, sql.ErrNoRows)
+	if err != nil && !isNew {
+		return 0, 0, 0, err
+	}
+
+	now := time.Now().UTC().Format(time.RFC3339)
+	if v.UserHandle == "" {
+		v.UserHandle = "judge.near"
+	}
+
+	if isNew {
+		if _, err := tx.ExecContext(ctx, `
+			INSERT INTO human_verdicts (project_id, user_id, user_handle, verdict, reason, created_at, updated_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?)
+		`, v.ProjectID, v.UserID, v.UserHandle, v.Verdict, v.Reason, now, now); err != nil {
+			return 0, 0, 0, err
+		}
+	} else {
+		if _, err := tx.ExecContext(ctx, `
+			UPDATE human_verdicts SET verdict = ?, reason = ?, user_handle = ?, updated_at = ?
+			WHERE project_id = ? AND user_id = ?
+		`, v.Verdict, v.Reason, v.UserHandle, now, v.ProjectID, v.UserID); err != nil {
+			return 0, 0, 0, err
+		}
+	}
+
+	// Recompute exact counters atomically
+	var correctCount, incorrectCount int
+	if err := tx.QueryRowContext(ctx, `
+		SELECT
+			COALESCE(SUM(CASE WHEN verdict = 'correct' THEN 1 ELSE 0 END), 0),
+			COALESCE(SUM(CASE WHEN verdict = 'incorrect' THEN 1 ELSE 0 END), 0)
+		FROM human_verdicts WHERE project_id = ?
+	`, v.ProjectID).Scan(&correctCount, &incorrectCount); err != nil {
+		return 0, 0, 0, err
+	}
+
+	if _, err := tx.ExecContext(ctx, `
+		UPDATE projects SET human_correct_count = ?, human_incorrect_count = ? WHERE id = ?
+	`, correctCount, incorrectCount, v.ProjectID); err != nil {
+		return 0, 0, 0, err
+	}
+
+	// Update existing comments by this user on this project with their current stance badge
+	_, _ = tx.ExecContext(ctx, `
+		UPDATE comments SET user_verdict = ? WHERE project_id = ? AND user_id = ?
+	`, v.Verdict, v.ProjectID, v.UserID)
+
+	// Award Duolingo-style Judge XP on new votes (+15 XP)
+	xpDelta := 0
+	if isNew {
+		xpDelta = 15
+		today := time.Now().UTC().Format("2006-01-02")
+		_, _ = tx.ExecContext(ctx, `
+			INSERT INTO user_profiles (user_id, handle, xp, streak_days, votes_count, last_active_date)
+			VALUES (?, ?, 15, 1, 1, ?)
+			ON CONFLICT(user_id) DO UPDATE SET
+				xp = user_profiles.xp + 15,
+				votes_count = user_profiles.votes_count + 1,
+				streak_days = CASE
+					WHEN user_profiles.last_active_date = ? THEN user_profiles.streak_days
+					WHEN julianday(?) - julianday(user_profiles.last_active_date) <= 1.5 THEN user_profiles.streak_days + 1
+					ELSE 1
+				END,
+				last_active_date = ?
+		`, v.UserID, v.UserHandle, today, today, today, today)
+	}
+
+	if err := tx.Commit(); err != nil {
+		return 0, 0, 0, err
+	}
+	return correctCount, incorrectCount, xpDelta, nil
+}
+
+func (s *SQLiteStore) ListComments(ctx context.Context, projectID, userID, sortBy string, limit, offset int) ([]Comment, int, error) {
+	if limit <= 0 || limit > 100 {
+		limit = 30
+	}
+	if offset < 0 {
+		offset = 0
+	}
+	var total int
+	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM comments WHERE project_id = ?`, projectID).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+
+	orderSQL := `c.likes_count DESC, c.created_at DESC`
+	if sortBy == "newest" {
+		orderSQL = `c.created_at DESC`
+	}
+
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT c.id, c.project_id, COALESCE(c.parent_id, ''), c.user_id, c.author_handle, c.author_color,
+		       c.user_verdict, c.body, c.likes_count, c.replies_count, c.created_at,
+		       CASE WHEN cl.user_id IS NOT NULL THEN 1 ELSE 0 END AS liked_by_me
+		FROM comments c
+		LEFT JOIN comment_likes cl ON cl.comment_id = c.id AND cl.user_id = ?
+		WHERE c.project_id = ? AND c.parent_id IS NULL
+		ORDER BY `+orderSQL+`
+		LIMIT ? OFFSET ?
+	`, userID, projectID, limit, offset)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+
+	var top []Comment
+	var parentIDs []string
+	for rows.Next() {
+		var c Comment
+		var liked int
+		if err := rows.Scan(&c.ID, &c.ProjectID, &c.ParentID, &c.UserID, &c.AuthorHandle, &c.AuthorColor,
+			&c.UserVerdict, &c.Body, &c.LikesCount, &c.RepliesCount, &c.CreatedAt, &liked); err != nil {
+			return nil, 0, err
+		}
+		c.LikedByMe = liked == 1
+		c.Replies = []Comment{}
+		top = append(top, c)
+		parentIDs = append(parentIDs, c.ID)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, 0, err
+	}
+	_ = rows.Close()
+
+	if len(parentIDs) > 0 {
+		placeholders := strings.Repeat("?,", len(parentIDs))
+		placeholders = placeholders[:len(placeholders)-1]
+		args := make([]any, 0, len(parentIDs)+1)
+		args = append(args, userID)
+		for _, pid := range parentIDs {
+			args = append(args, pid)
+		}
+		rRows, err := s.db.QueryContext(ctx, `
+			SELECT c.id, c.project_id, COALESCE(c.parent_id, ''), c.user_id, c.author_handle, c.author_color,
+			       c.user_verdict, c.body, c.likes_count, c.replies_count, c.created_at,
+			       CASE WHEN cl.user_id IS NOT NULL THEN 1 ELSE 0 END AS liked_by_me
+			FROM comments c
+			LEFT JOIN comment_likes cl ON cl.comment_id = c.id AND cl.user_id = ?
+			WHERE c.parent_id IN (`+placeholders+`)
+			ORDER BY c.created_at ASC
+		`, args...)
+		if err == nil {
+			defer rRows.Close()
+			byParent := make(map[string][]Comment)
+			for rRows.Next() {
+				var r Comment
+				var liked int
+				if err := rRows.Scan(&r.ID, &r.ProjectID, &r.ParentID, &r.UserID, &r.AuthorHandle, &r.AuthorColor,
+					&r.UserVerdict, &r.Body, &r.LikesCount, &r.RepliesCount, &r.CreatedAt, &liked); err == nil {
+					r.LikedByMe = liked == 1
+					byParent[r.ParentID] = append(byParent[r.ParentID], r)
+				}
+			}
+			for i := range top {
+				if reps, ok := byParent[top[i].ID]; ok {
+					top[i].Replies = reps
+				}
+			}
+		}
+	}
+
+	if top == nil {
+		top = []Comment{}
+	}
+	return top, total, nil
+}
+
+func (s *SQLiteStore) CreateComment(ctx context.Context, projectID, parentID, userID, handle, color, body string) (*Comment, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+
+	var userVerdict string
+	_ = tx.QueryRowContext(ctx, `SELECT verdict FROM human_verdicts WHERE project_id = ? AND user_id = ?`, projectID, userID).Scan(&userVerdict)
+
+	id := newID("cmt")
+	now := time.Now().UTC().Format(time.RFC3339)
+	if handle == "" {
+		handle = "builder.near"
+	}
+	if color == "" {
+		color = "#58CC02"
+	}
+	var parentArg any
+	if parentID != "" {
+		parentArg = parentID
+	}
+
+	if _, err := tx.ExecContext(ctx, `
+		INSERT INTO comments (id, project_id, parent_id, user_id, author_handle, author_color, user_verdict, body, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+	`, id, projectID, parentArg, userID, handle, color, userVerdict, body, now); err != nil {
+		return nil, err
+	}
+
+	if _, err := tx.ExecContext(ctx, `UPDATE projects SET comments_count = comments_count + 1 WHERE id = ?`, projectID); err != nil {
+		return nil, err
+	}
+	if parentID != "" {
+		_, _ = tx.ExecContext(ctx, `UPDATE comments SET replies_count = replies_count + 1 WHERE id = ?`, parentID)
+	}
+
+	today := time.Now().UTC().Format("2006-01-02")
+	_, _ = tx.ExecContext(ctx, `
+		INSERT INTO user_profiles (user_id, handle, avatar_color, xp, streak_days, comments_count, last_active_date)
+		VALUES (?, ?, ?, 10, 1, 1, ?)
+		ON CONFLICT(user_id) DO UPDATE SET
+			xp = user_profiles.xp + 10,
+			comments_count = user_profiles.comments_count + 1,
+			last_active_date = ?
+	`, userID, handle, color, today, today)
+
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+
+	return &Comment{
+		ID:           id,
+		ProjectID:    projectID,
+		ParentID:     parentID,
+		UserID:       userID,
+		AuthorHandle: handle,
+		AuthorColor:  color,
+		UserVerdict:  userVerdict,
+		Body:         body,
+		LikesCount:   0,
+		RepliesCount: 0,
+		LikedByMe:    false,
+		CreatedAt:    now,
+		Replies:      []Comment{},
+	}, nil
+}
+
+func (s *SQLiteStore) ToggleCommentLike(ctx context.Context, commentID, userID string) (bool, int, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return false, 0, err
+	}
+	defer tx.Rollback()
+
+	var exists int
+	err = tx.QueryRowContext(ctx, `SELECT 1 FROM comment_likes WHERE comment_id = ? AND user_id = ?`, commentID, userID).Scan(&exists)
+	liked := false
+	if errors.Is(err, sql.ErrNoRows) {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO comment_likes (comment_id, user_id) VALUES (?, ?)`, commentID, userID); err != nil {
+			return false, 0, err
+		}
+		liked = true
+	} else if err == nil {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM comment_likes WHERE comment_id = ? AND user_id = ?`, commentID, userID); err != nil {
+			return false, 0, err
+		}
+		liked = false
+	} else {
+		return false, 0, err
+	}
+
+	var count int
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM comment_likes WHERE comment_id = ?`, commentID).Scan(&count); err != nil {
+		return false, 0, err
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE comments SET likes_count = ? WHERE id = ?`, count, commentID); err != nil {
+		return false, 0, err
+	}
+
+	if err := tx.Commit(); err != nil {
+		return false, 0, err
+	}
+	return liked, count, nil
+}
+
+func (s *SQLiteStore) RecordEngagement(ctx context.Context, ev EngagementEvent) error {
+	if ev.UserID == "" || ev.ProjectID == "" || ev.EventType == "" {
+		return nil
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	if _, err := tx.ExecContext(ctx, `
+		INSERT INTO engagement_events (user_id, project_id, event_type, watch_ms, track_slug)
+		VALUES (?, ?, ?, ?, ?)
+	`, ev.UserID, ev.ProjectID, ev.EventType, ev.WatchMS, ev.TrackSlug); err != nil {
+		return err
+	}
+
+	switch ev.EventType {
+	case "impression":
+		_, _ = tx.ExecContext(ctx, `UPDATE projects SET impressions_count = impressions_count + 1 WHERE id = ?`, ev.ProjectID)
+	case "watch":
+		if ev.WatchMS > 0 && ev.WatchMS < 600000 {
+			_, _ = tx.ExecContext(ctx, `UPDATE projects SET total_watch_ms = total_watch_ms + ? WHERE id = ?`, ev.WatchMS, ev.ProjectID)
+		}
+	case "share":
+		_, _ = tx.ExecContext(ctx, `UPDATE projects SET shares_count = shares_count + 1 WHERE id = ?`, ev.ProjectID)
+	}
+	return tx.Commit()
+}
+
+func (s *SQLiteStore) GetUserSignalSummary(ctx context.Context, userID string) (*UserSignalSummary, error) {
+	summary := &UserSignalSummary{
+		TrackAffinity:   make(map[string]float64),
+		SeenProjectIDs:  make(map[string]bool),
+		VotedProjectIDs: make(map[string]string),
+	}
+	if userID == "" {
+		return summary, nil
+	}
+
+	// Recent engagement events (last 250 interactions build the user's real-time TikTok interest vector)
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT e.project_id, e.event_type, e.watch_ms, COALESCE(NULLIF(e.track_slug, ''), p.primary_track)
+		FROM engagement_events e
+		LEFT JOIN projects p ON p.id = e.project_id
+		WHERE e.user_id = ?
+		ORDER BY e.id DESC
+		LIMIT 250
+	`, userID)
+	if err == nil {
+		defer rows.Close()
+		idx := 0
+		for rows.Next() {
+			var pid, etype, track string
+			var watchMS int64
+			if err := rows.Scan(&pid, &etype, &watchMS, &track); err != nil {
+				continue
+			}
+			// Exponential recency decay so recent swipes steer the FYP quickly like TikTok!
+			decay := math.Exp(-float64(idx) * 0.025)
+			idx++
+			summary.TotalEvents++
+
+			switch etype {
+			case "impression":
+				summary.SeenProjectIDs[pid] = true
+			case "quick_skip":
+				summary.SeenProjectIDs[pid] = true
+				summary.TrackAffinity[track] -= 1.8 * decay
+			case "watch":
+				summary.SeenProjectIDs[pid] = true
+				// Dwell time signal: 2s..25s scales smoothly
+				sec := math.Min(float64(watchMS)/1000.0, 25.0)
+				if sec >= 3.0 {
+					summary.TrackAffinity[track] += (sec / 8.0) * decay
+				}
+			case "deep_inspect", "open_repo", "open_demo":
+				summary.TrackAffinity[track] += 3.0 * decay
+			case "comment", "share":
+				summary.TrackAffinity[track] += 4.5 * decay
+			case "verdict_correct":
+				summary.TrackAffinity[track] += 3.5 * decay
+			case "verdict_incorrect":
+				summary.TrackAffinity[track] += 3.5 * decay
+				summary.DisputeBias += 0.35 * decay
+			}
+		}
+		_ = rows.Close()
+	}
+
+	vRows, err := s.db.QueryContext(ctx, `SELECT project_id, verdict FROM human_verdicts WHERE user_id = ?`, userID)
+	if err == nil {
+		defer vRows.Close()
+		for vRows.Next() {
+			var pid, verdict string
+			if err := vRows.Scan(&pid, &verdict); err == nil {
+				summary.VotedProjectIDs[pid] = verdict
+			}
+		}
+	}
+
+	return summary, nil
+}
+
+func (s *SQLiteStore) GetLeaderboard(ctx context.Context, sortBy, trackSlug, userID string, limit, offset int) ([]LeaderboardEntry, int, error) {
+	if limit <= 0 || limit > 100 {
+		limit = 30
+	}
+	if offset < 0 {
+		offset = 0
+	}
+
+	where := `WHERE 1=1`
+	var args []any
+	if trackSlug != "" && trackSlug != "all" {
+		where += ` AND (p.primary_track = ? OR p.tracks_json LIKE ?)`
+		args = append(args, trackSlug, "%"+trackSlug+"%")
+	}
+	if sortBy == "disputed" {
+		where += ` AND p.human_incorrect_count > 0`
+	} else if sortBy == "ai" || sortBy == "composite" || sortBy == "" {
+		where += ` AND p.ai_score IS NOT NULL`
+	}
+
+	var total int
+	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM projects p `+where, args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+
+	// Composite score blends AI Judge Score (65%) + Bayesian human validation (35%) + discussion bonus.
+	// If humans strongly disagree with a high AI score, the project drops in "Human Verified" and surges in "Disputed".
+	orderExpr := `(
+		COALESCE(p.ai_score, 0) * 0.65 +
+		((CAST(p.human_correct_count AS REAL) + 2.0) / (CAST(p.human_correct_count + p.human_incorrect_count AS REAL) + 3.0)) * 35.0 +
+		MIN(p.comments_count, 20) * 0.25
+	) DESC, COALESCE(p.ai_score, 0) DESC`
+
+	switch sortBy {
+	case "ai":
+		orderExpr = `COALESCE(p.ai_score, -1) DESC, p.human_correct_count DESC`
+	case "human":
+		orderExpr = `(p.human_correct_count - p.human_incorrect_count) DESC, p.human_correct_count DESC, COALESCE(p.ai_score, 0) DESC`
+	case "disputed":
+		orderExpr = `p.human_incorrect_count DESC, (CAST(p.human_incorrect_count AS REAL) / MAX(1, p.human_correct_count + p.human_incorrect_count)) DESC`
+	case "discussed":
+		orderExpr = `p.comments_count DESC, (p.human_correct_count + p.human_incorrect_count) DESC, COALESCE(p.ai_score, 0) DESC`
+	}
+
+	qArgs := append(append([]any{}, args...), limit, offset)
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT `+projectSelectCols+`
+		FROM projects p `+where+`
+		ORDER BY `+orderExpr+`
+		LIMIT ? OFFSET ?
+	`, qArgs...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+
+	var entries []LeaderboardEntry
+	rank := offset + 1
+	for rows.Next() {
+		p, err := scanProject(rows)
+		if err != nil {
+			return nil, 0, err
+		}
+
+		totalVotes := p.HumanCorrectCount + p.HumanIncorrectCount
+		approval := 0.0
+		dispute := 0.0
+		if totalVotes > 0 {
+			approval = (float64(p.HumanCorrectCount) / float64(totalVotes)) * 100.0
+			dispute = (float64(p.HumanIncorrectCount) / float64(totalVotes)) * 100.0
+		}
+		aiVal := 0.0
+		if p.AIScore != nil {
+			aiVal = *p.AIScore
+		}
+		bayesApproval := (float64(p.HumanCorrectCount) + 2.0) / (float64(totalVotes) + 3.0)
+		composite := aiVal*0.65 + bayesApproval*35.0 + math.Min(float64(p.CommentsCount), 20)*0.25
+
+		entries = append(entries, LeaderboardEntry{
+			Rank:           rank,
+			Project:        p,
+			CompositeScore: math.Round(composite*10) / 10,
+			HumanApproval:  math.Round(approval*10) / 10,
+			DisputeRate:    math.Round(dispute*10) / 10,
+			TotalVotes:     totalVotes,
+		})
+		rank++
+	}
+	if err := rows.Err(); err != nil {
+		return nil, 0, err
+	}
+	_ = rows.Close()
+
+	for i := range entries {
+		s.hydrateUserVerdictAndJudgement(ctx, &entries[i].Project, userID)
+	}
+	if entries == nil {
+		entries = []LeaderboardEntry{}
+	}
+	return entries, total, nil
+}
+
+func (s *SQLiteStore) GetTrackStats(ctx context.Context) ([]TrackStats, error) {
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT primary_track, COUNT(*), COUNT(ai_score), COALESCE(AVG(ai_score), 0)
+		FROM projects
+		GROUP BY primary_track
+	`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	type agg struct {
+		count  int
+		judged int
+		avg    float64
+	}
+	bySlug := make(map[string]agg)
+	for rows.Next() {
+		var slug string
+		var a agg
+		if err := rows.Scan(&slug, &a.count, &a.judged, &a.avg); err == nil {
+			bySlug[slug] = a
+		}
+	}
+
+	out := make([]TrackStats, 0, len(rubric.Tracks))
+	for _, t := range rubric.Tracks {
+		a := bySlug[t.Slug]
+		out = append(out, TrackStats{
+			Slug:         t.Slug,
+			Name:         t.Name,
+			Emoji:        t.Emoji,
+			Color:        t.Color,
+			ProjectCount: a.count,
+			JudgedCount:  a.judged,
+			AvgAIScore:   math.Round(a.avg*10) / 10,
+		})
+	}
+	return out, nil
+}
+
+func (s *SQLiteStore) GetOrCreateUserProfile(ctx context.Context, userID, handle string) (*UserProfile, error) {
+	if handle == "" {
+		suffix := userID
+		if len(suffix) > 6 {
+			suffix = suffix[len(suffix)-6:]
+		}
+		handle = "judge-" + strings.ToLower(suffix) + ".near"
+	}
+	today := time.Now().UTC().Format("2006-01-02")
+	_, _ = s.db.ExecContext(ctx, `
+		INSERT OR IGNORE INTO user_profiles (user_id, handle, avatar_color, xp, streak_days, votes_count, comments_count, last_active_date)
+		VALUES (?, ?, '#58CC02', 0, 1, 0, 0, ?)
+	`, userID, handle, today)
+
+	var p UserProfile
+	err := s.db.QueryRowContext(ctx, `
+		SELECT user_id, handle, avatar_color, xp, streak_days, votes_count, comments_count, last_active_date
+		FROM user_profiles WHERE user_id = ?
+	`, userID).Scan(&p.UserID, &p.Handle, &p.AvatarColor, &p.XP, &p.StreakDays, &p.VotesCount, &p.CommentsCount, &p.LastActiveDate)
+	if err != nil {
+		return nil, err
+	}
+
+	_ = s.db.QueryRowContext(ctx, `
+		SELECT
+			COALESCE(SUM(CASE WHEN verdict = 'correct' THEN 1 ELSE 0 END), 0),
+			COALESCE(SUM(CASE WHEN verdict = 'incorrect' THEN 1 ELSE 0 END), 0)
+		FROM human_verdicts WHERE user_id = ?
+	`, userID).Scan(&p.CorrectVotes, &p.IncorrectVotes)
+
+	// Consensus match rate: % of user's votes that match the current human majority on those projects
+	var matched, totalChecked int
+	_ = s.db.QueryRowContext(ctx, `
+		SELECT
+			COALESCE(SUM(CASE
+				WHEN (hv.verdict = 'correct' AND pr.human_correct_count >= pr.human_incorrect_count)
+				  OR (hv.verdict = 'incorrect' AND pr.human_incorrect_count >= pr.human_correct_count)
+				THEN 1 ELSE 0 END), 0),
+			COUNT(*)
+		FROM human_verdicts hv
+		JOIN projects pr ON pr.id = hv.project_id
+		WHERE hv.user_id = ?
+	`, userID).Scan(&matched, &totalChecked)
+	if totalChecked > 0 {
+		p.ConsensusMatch = math.Round((float64(matched)/float64(totalChecked))*1000) / 10
+	}
+	return &p, nil
+}
+
+func (s *SQLiteStore) UpdateUserHandle(ctx context.Context, userID, handle, color string) (*UserProfile, error) {
+	handle = strings.TrimSpace(handle)
+	if handle == "" {
+		return s.GetOrCreateUserProfile(ctx, userID, "")
+	}
+	if len(handle) > 36 {
+		handle = handle[:36]
+	}
+	if color == "" {
+		color = "#58CC02"
+	}
+	_, _ = s.GetOrCreateUserProfile(ctx, userID, handle)
+	_, err := s.db.ExecContext(ctx, `UPDATE user_profiles SET handle = ?, avatar_color = ? WHERE user_id = ?`, handle, color, userID)
+	if err != nil {
+		return nil, err
+	}
+	_, _ = s.db.ExecContext(ctx, `UPDATE comments SET author_handle = ?, author_color = ? WHERE user_id = ?`, handle, color, userID)
+	_, _ = s.db.ExecContext(ctx, `UPDATE human_verdicts SET user_handle = ? WHERE user_id = ?`, handle, userID)
+	return s.GetOrCreateUserProfile(ctx, userID, handle)
+}
+
+func (s *SQLiteStore) GetUserActivity(ctx context.Context, userID string, limit int) ([]Project, error) {
+	if limit <= 0 || limit > 50 {
+		limit = 25
+	}
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT `+projectSelectCols+`, hv.verdict
+		FROM human_verdicts hv
+		JOIN projects p ON p.id = hv.project_id
+		WHERE hv.user_id = ?
+		ORDER BY hv.updated_at DESC
+		LIMIT ?
+	`, userID, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var out []Project
+	for rows.Next() {
+		var p Project
+		var shotsJSON, linksJSON, teamJSON, bountiesJSON, tracksJSON string
+		var isWin, enr int
+		var aiScore sql.NullFloat64
+		var userVerdict string
+		if err := rows.Scan(
+			&p.ID, &p.Slug, &p.Name, &p.Tagline, &p.Pitch, &p.Description, &p.LogoURL,
+			&shotsJSON, &p.RepoURL, &p.DemoURL, &p.VideoURL,
+			&linksJSON, &teamJSON, &bountiesJSON, &p.PrimaryTrack, &tracksJSON,
+			&p.EventSlug, &p.EventName, &p.LoopsURL, &isWin, &enr, &p.SubmittedAt,
+			&aiScore, &p.HumanCorrectCount, &p.HumanIncorrectCount,
+			&p.CommentsCount, &p.ImpressionsCount, &p.TotalWatchMS, &p.SharesCount,
+			&userVerdict,
+		); err != nil {
+			return nil, err
+		}
+		p.IsWinner = isWin == 1
+		p.Enriched = enr == 1
+		if aiScore.Valid {
+			v := aiScore.Float64
+			p.AIScore = &v
+		}
+		p.UserVerdict = userVerdict
+		_ = json.Unmarshal([]byte(shotsJSON), &p.ScreenshotURLs)
+		_ = json.Unmarshal([]byte(linksJSON), &p.Links)
+		_ = json.Unmarshal([]byte(teamJSON), &p.Team)
+		_ = json.Unmarshal([]byte(tracksJSON), &p.Tracks)
+		out = append(out, p)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	_ = rows.Close()
+
+	for i := range out {
+		if j, err := s.GetAIJudgement(ctx, out[i].ID); err == nil && j != nil {
+			out[i].AIJudgement = j
+		}
+	}
+	if out == nil {
+		out = []Project{}
+	}
+	return out, nil
+}
+
+func (s *SQLiteStore) GetProjectMedia(ctx context.Context, projectID string) (*ProjectMedia, error) {
+	row := s.db.QueryRowContext(ctx, `
+		SELECT project_id, kind, tweet_id, x_url, embed_url, video_url, poster_url,
+			photo_urls_json, tweet_text, author_handle, author_name, author_avatar,
+			duration_ms, width, height, resolved_at
+		FROM project_media
+		WHERE project_id = ?
+	`, projectID)
+
+	var m ProjectMedia
+	var photosJSON string
+	err := row.Scan(
+		&m.ProjectID, &m.Kind, &m.TweetID, &m.XURL, &m.EmbedURL, &m.VideoURL, &m.PosterURL,
+		&photosJSON, &m.TweetText, &m.AuthorHandle, &m.AuthorName, &m.AuthorAvatar,
+		&m.DurationMS, &m.Width, &m.Height, &m.ResolvedAt,
+	)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	_ = json.Unmarshal([]byte(photosJSON), &m.PhotoURLs)
+	m.Cached = true
+	return &m, nil
+}
+
+func (s *SQLiteStore) SaveProjectMedia(ctx context.Context, m *ProjectMedia) error {
+	if m.ResolvedAt == "" {
+		m.ResolvedAt = time.Now().UTC().Format(time.RFC3339)
+	}
+	_, err := s.db.ExecContext(ctx, `
+		INSERT INTO project_media (
+			project_id, kind, tweet_id, x_url, embed_url, video_url, poster_url,
+			photo_urls_json, tweet_text, author_handle, author_name, author_avatar,
+			duration_ms, width, height, resolved_at
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT(project_id) DO UPDATE SET
+			kind = excluded.kind,
+			tweet_id = excluded.tweet_id,
+			x_url = excluded.x_url,
+			embed_url = excluded.embed_url,
+			video_url = excluded.video_url,
+			poster_url = excluded.poster_url,
+			photo_urls_json = excluded.photo_urls_json,
+			tweet_text = excluded.tweet_text,
+			author_handle = excluded.author_handle,
+			author_name = excluded.author_name,
+			author_avatar = excluded.author_avatar,
+			duration_ms = excluded.duration_ms,
+			width = excluded.width,
+			height = excluded.height,
+			resolved_at = excluded.resolved_at
+	`,
+		m.ProjectID, m.Kind, m.TweetID, m.XURL, m.EmbedURL, m.VideoURL, m.PosterURL,
+		marshalOr(m.PhotoURLs, "[]"), m.TweetText, m.AuthorHandle, m.AuthorName, m.AuthorAvatar,
+		m.DurationMS, m.Width, m.Height, m.ResolvedAt,
+	)
+	return err
+}
+
+func marshalOr(v any, fallback string) string {
+	b, err := json.Marshal(v)
+	if err != nil || string(b) == "null" {
+		return fallback
+	}
+	return string(b)
+}
+
+func newID(prefix string) string {
+	var b [8]byte
+	_, _ = rand.Read(b[:])
+	return prefix + "_" + hex.EncodeToString(b[:])
+}
