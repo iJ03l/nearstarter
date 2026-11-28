@@ -8,27 +8,54 @@ import type {
   UserProfile,
 } from "./types";
 
-const USER_ID_KEY = "nearstarter_judge_uid_v1";
+const NEAR_ACCOUNT_KEY = "nearstarter_near_hex_account_v1";
 const USER_HANDLE_KEY = "nearstarter_judge_handle_v1";
 const SESSION_SEED_KEY = "nearstarter_fyp_seed_v1";
+const RE_HEX_64 = /^[0-9a-f]{64}$/;
+
+export function formatShortHexAccount(accountId: string): string {
+  const clean = accountId.trim().toLowerCase();
+  if (clean.length <= 12) return clean;
+  return `${clean.slice(0, 6)}...${clean.slice(-4)}`;
+}
+
+function generateRandomNearHexAccount(): string {
+  const bytes = new Uint8Array(32);
+  if (typeof crypto !== "undefined" && typeof crypto.getRandomValues === "function") {
+    crypto.getRandomValues(bytes);
+  } else {
+    for (let i = 0; i < bytes.length; i++) {
+      bytes[i] = Math.floor(Math.random() * 256);
+    }
+  }
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+function toAsciiHeaderSafe(value: string, fallback: string): string {
+  const ascii = value.replace(/[^\x20-\x7E]/g, "").trim();
+  return ascii || fallback;
+}
 
 export function getOrCreateJudgeIdentity(): { userId: string; handle: string; seed: string } {
   if (typeof window === "undefined") {
-    return { userId: "ssr-guest", handle: "judge.near", seed: "default" };
+    return {
+      userId: "0000000000000000000000000000000000000000000000000000000000000000",
+      handle: "000000...0000",
+      seed: "default",
+    };
   }
-  let userId = window.localStorage.getItem(USER_ID_KEY);
-  if (!userId) {
-    const rand =
-      typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
-        ? crypto.randomUUID().replace(/-/g, "").slice(0, 14)
-        : Math.random().toString(36).slice(2, 16);
-    userId = `u_${rand}`;
-    window.localStorage.setItem(USER_ID_KEY, userId);
+  let userId = (window.localStorage.getItem(NEAR_ACCOUNT_KEY) || "").trim().toLowerCase();
+  if (!RE_HEX_64.test(userId)) {
+    userId = generateRandomNearHexAccount();
+    window.localStorage.setItem(NEAR_ACCOUNT_KEY, userId);
   }
 
-  let handle = window.localStorage.getItem(USER_HANDLE_KEY);
-  if (!handle) {
-    handle = `judge_${userId.slice(-5)}.near`;
+  let handle = (window.localStorage.getItem(USER_HANDLE_KEY) || "").trim();
+  if (!handle || handle.startsWith("judge_")) {
+    handle = formatShortHexAccount(userId);
+    window.localStorage.setItem(USER_HANDLE_KEY, handle);
+  } else if (handle.includes("\u2026")) {
+    handle = handle.replaceAll("\u2026", "...");
     window.localStorage.setItem(USER_HANDLE_KEY, handle);
   }
 
@@ -46,11 +73,17 @@ export function saveLocalHandle(handle: string): void {
   }
 }
 
-async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
+function buildIdentityHeaders(base?: HeadersInit): Headers {
   const { userId, handle } = getOrCreateJudgeIdentity();
-  const headers = new Headers(init?.headers);
+  const headers = new Headers(base);
   headers.set("X-User-Id", userId);
-  headers.set("X-User-Handle", handle);
+  headers.set("X-User-Handle", toAsciiHeaderSafe(handle, formatShortHexAccount(userId)));
+  headers.set("X-User-Handle-Uri", encodeURIComponent(handle));
+  return headers;
+}
+
+async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
+  const headers = buildIdentityHeaders(init?.headers);
   if (init?.body && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");
   }
@@ -182,14 +215,10 @@ export function sendEngagement(payload: {
   trackSlug?: string;
 }): void {
   if (typeof window === "undefined") return;
-  const { userId, handle } = getOrCreateJudgeIdentity();
+  const headers = buildIdentityHeaders({ "Content-Type": "application/json" });
   void fetch("/api/engagement", {
     method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "X-User-Id": userId,
-      "X-User-Handle": handle,
-    },
+    headers,
     body: JSON.stringify(payload),
     keepalive: true,
   }).catch(() => {});

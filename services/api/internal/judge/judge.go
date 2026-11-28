@@ -99,6 +99,82 @@ func (e *Engine) SetNativeKV(read func(ctx context.Context, key string) (string,
 	e.nativeKVWrite = write
 }
 
+// GetUploadedOnly returns ONLY pre-uploaded AI judgements from L1/D1/KV without running AI judging on the server.
+func (e *Engine) GetUploadedOnly(ctx context.Context, p *store.Project) *store.AIJudgement {
+	if p == nil {
+		return nil
+	}
+	e.mu.RLock()
+	if cached, ok := e.cache[p.ID]; ok {
+		e.mu.RUnlock()
+		cp := *cached
+		cp.Cached = true
+		return &cp
+	}
+	e.mu.RUnlock()
+
+	if existing, err := e.store.GetAIJudgement(ctx, p.ID); err == nil && existing != nil {
+		e.setMemoryCache(existing)
+		existing.Cached = true
+		return existing
+	}
+
+	if kvVal := e.readKV(ctx, p.Slug); kvVal != nil {
+		kvVal.Cached = true
+		e.setMemoryCache(kvVal)
+		return kvVal
+	}
+	return nil
+}
+
+// UploadJudgement stores a pre-computed AI judgement uploaded by the organizers into D1, KV, and L1 cache.
+func (e *Engine) UploadJudgement(ctx context.Context, slug string, j *store.AIJudgement) error {
+	if j == nil || j.ProjectID == "" {
+		return fmt.Errorf("projectId required")
+	}
+	if j.JudgeID == "" {
+		j.JudgeID = CanonicalJudgeID
+	}
+	if j.JudgedAt == "" {
+		j.JudgedAt = time.Now().UTC().Format(time.RFC3339)
+	}
+	if err := e.store.SaveAIJudgement(ctx, j); err != nil {
+		return err
+	}
+	if slug != "" {
+		e.writeKV(ctx, slug, j)
+	}
+	e.setMemoryCache(j)
+	return nil
+}
+
+// EvaluateOffline runs the Loops.house rubric judge offline (for CLI batch judging prior to upload).
+func (e *Engine) EvaluateOffline(ctx context.Context, p *store.Project, inspectGitHub bool) *store.AIJudgement {
+	track := rubric.GetTrack(p.PrimaryTrack)
+	var repoEv store.RepoEvidence
+	if inspectGitHub {
+		ghCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		repoEv, _ = e.gh.Inspect(ghCtx, p.RepoURL, track)
+		cancel()
+	} else {
+		allMarkers := append([]string{}, track.TechMarkers...)
+		allMarkers = append(allMarkers, "near-sdk", "intents.near", "1click", "chaindefuser", "v1.signer", "near.ai", "near-api-js", "fastnear", "nep141", "nep171")
+		repoEv = store.RepoEvidence{
+			RepoURL:           p.RepoURL,
+			Accessible:        p.RepoURL != "",
+			HasReadme:         len(p.Description) > 120,
+			ReadmeLength:      len(p.Description),
+			DetectedMarkers:   grepMarkers(p.Name+" "+p.Tagline+" "+p.Description+" "+p.RepoURL, allMarkers),
+			InspectedAt:       time.Now().UTC().Format(time.RFC3339),
+			InspectionSummary: "Evaluated offline against official Loops.house NEAR Hackathon criteria and uploaded to nearstarter.",
+		}
+	}
+	j := e.deterministicRubricJudge(p, track, repoEv)
+	j.EngineMode = "uploaded-ai-judge"
+	j.ModelName = "nearstarter-loops-judge-v1"
+	return j
+}
+
 // EvaluateOrCached returns the single canonical AI Judge verdict for a project.
 // Lookup order: L1 Memory -> L2 Database (D1/SQLite) -> L3 Cloudflare KV -> Single-Flight Evaluation & Cache Write.
 func (e *Engine) EvaluateOrCached(ctx context.Context, p *store.Project) (*store.AIJudgement, error) {

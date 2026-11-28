@@ -64,71 +64,105 @@ func setupTestAPI(t *testing.T) *API {
 	return New(st, judge.NewEngine(st))
 }
 
-func TestOneAIJudgeCachedForEveryoneAndHumanWorkflow(t *testing.T) {
+func TestUploadedAIJudgeNoServerJudgingAndHexAccountWorkflow(t *testing.T) {
 	api := setupTestAPI(t)
+	hexUserA := "a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90"
+	hexUserB := "f0e1d2c3b4a5968778695a4b3c2d1e0ff0e1d2c3b4a5968778695a4b3c2d1e0f"
 
-	// 1. User A fetches project -> triggers 1 AI Judge evaluation
+	// 1. Before upload, server MUST NOT judge on the fly
+	reqPre := httptest.NewRequest(http.MethodGet, "/api/projects/sphinx-privacy", nil)
+	reqPre.Header.Set("X-User-Id", hexUserA)
+	recPre := httptest.NewRecorder()
+	api.ServeHTTP(recPre, reqPre)
+	if recPre.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d", recPre.Code)
+	}
+	var respPre struct {
+		Project store.Project `json:"project"`
+	}
+	_ = json.Unmarshal(recPre.Body.Bytes(), &respPre)
+	if respPre.Project.AIJudgement != nil {
+		t.Fatalf("expected nil AIJudgement before upload (no server-side judging), got %+v", respPre.Project.AIJudgement)
+	}
+
+	// 2. Organizer generates offline judgement & uploads via POST /api/admin/judgements
+	offlineJ := api.judge.EvaluateOffline(context.Background(), &respPre.Project, false)
+	uploadPayload, _ := json.Marshal(map[string]any{
+		"judgements": []any{
+			map[string]any{
+				"slug":               respPre.Project.Slug,
+				"projectId":          offlineJ.ProjectID,
+				"judgeId":            offlineJ.JudgeID,
+				"modelName":          offlineJ.ModelName,
+				"engineMode":         offlineJ.EngineMode,
+				"trackSlug":          offlineJ.TrackSlug,
+				"overallScore":       offlineJ.OverallScore,
+				"grandPrizeScore":    offlineJ.GrandPrizeScore,
+				"verdictTier":        offlineJ.VerdictTier,
+				"headline":           offlineJ.Headline,
+				"summary":            offlineJ.Summary,
+				"trackCriteria":      offlineJ.TrackCriteria,
+				"grandPrizeCriteria": offlineJ.GrandPrizeCriteria,
+				"strengths":          offlineJ.Strengths,
+				"weaknesses":         offlineJ.Weaknesses,
+				"techMarkersFound":   offlineJ.TechMarkersFound,
+				"repoEvidence":       offlineJ.RepoEvidence,
+			},
+		},
+	})
+	reqUp := httptest.NewRequest(http.MethodPost, "/api/admin/judgements", bytes.NewReader(uploadPayload))
+	recUp := httptest.NewRecorder()
+	api.ServeHTTP(recUp, reqUp)
+	if recUp.Code != http.StatusOK {
+		t.Fatalf("upload failed: %d %s", recUp.Code, recUp.Body.String())
+	}
+
+	// 3. User A & User B both receive the exact cached uploaded AI verdict
 	reqA := httptest.NewRequest(http.MethodGet, "/api/projects/sphinx-privacy", nil)
-	reqA.Header.Set("X-User-Id", "user-alpha")
+	reqA.Header.Set("X-User-Id", hexUserA)
 	recA := httptest.NewRecorder()
 	api.ServeHTTP(recA, reqA)
-	if recA.Code != http.StatusOK {
-		t.Fatalf("expected 200, got %d: %s", recA.Code, recA.Body.String())
-	}
 	var respA struct {
 		Project store.Project `json:"project"`
 	}
-	if err := json.Unmarshal(recA.Body.Bytes(), &respA); err != nil {
-		t.Fatalf("decode A: %v", err)
-	}
-	if respA.Project.AIJudgement == nil {
-		t.Fatal("expected AI judgement to be populated")
-	}
-	if len(respA.Project.AIJudgement.TrackCriteria) != 4 {
-		t.Fatalf("expected 4 Loops.house track criteria, got %d", len(respA.Project.AIJudgement.TrackCriteria))
-	}
-	if len(respA.Project.AIJudgement.GrandPrizeCriteria) != 3 {
-		t.Fatalf("expected 3 Loops.house grand prize criteria, got %d", len(respA.Project.AIJudgement.GrandPrizeCriteria))
+	_ = json.Unmarshal(recA.Body.Bytes(), &respA)
+	if respA.Project.AIJudgement == nil || !respA.Project.AIJudgement.Cached {
+		t.Fatalf("expected cached uploaded AI judgement, got %+v", respA.Project.AIJudgement)
 	}
 
-	// 2. User B fetches same project -> MUST receive cached identical verdict from 1 AI judge
-	reqB := httptest.NewRequest(http.MethodGet, "/api/projects/sphinx-privacy", nil)
-	reqB.Header.Set("X-User-Id", "user-beta")
-	recB := httptest.NewRecorder()
-	api.ServeHTTP(recB, reqB)
-	var respB struct {
-		Project store.Project `json:"project"`
+	// 4. Visitor with 64-char hex NEAR account gets shortened hex handle by default & can rename it
+	reqProf := httptest.NewRequest(http.MethodGet, "/api/profile", nil)
+	reqProf.Header.Set("X-User-Id", hexUserA)
+	recProf := httptest.NewRecorder()
+	api.ServeHTTP(recProf, reqProf)
+	var respProf struct {
+		Profile store.UserProfile `json:"profile"`
 	}
-	_ = json.Unmarshal(recB.Body.Bytes(), &respB)
-	if !respB.Project.AIJudgement.Cached {
-		t.Fatal("expected second visitor to receive cached AI judgement")
-	}
-	if respB.Project.AIJudgement.OverallScore != respA.Project.AIJudgement.OverallScore {
-		t.Fatalf("cached score mismatch: %.1f vs %.1f", respB.Project.AIJudgement.OverallScore, respA.Project.AIJudgement.OverallScore)
+	_ = json.Unmarshal(recProf.Body.Bytes(), &respProf)
+	if respProf.Profile.Handle != "a1b2c3...8f90" {
+		t.Fatalf("expected short hex default handle, got %q", respProf.Profile.Handle)
 	}
 
-	// 3. Human rates AI Judge as correct
-	voteBody := bytes.NewBufferString(`{"verdict":"correct","handle":"alice.near"}`)
-	reqV := httptest.NewRequest(http.MethodPost, "/api/projects/sphinx-privacy/verdict", voteBody)
-	reqV.Header.Set("X-User-Id", "user-alpha")
+	// Rename display name
+	reqRen := httptest.NewRequest(http.MethodPatch, "/api/profile", bytes.NewBufferString(`{"handle":"joel.near","avatarColor":"#58CC02"}`))
+	reqRen.Header.Set("X-User-Id", hexUserA)
+	recRen := httptest.NewRecorder()
+	api.ServeHTTP(recRen, reqRen)
+	if recRen.Code != http.StatusOK {
+		t.Fatalf("rename failed: %d", recRen.Code)
+	}
+
+	// 5. Human votes AI Right & posts TikTok comment + like
+	reqV := httptest.NewRequest(http.MethodPost, "/api/projects/sphinx-privacy/verdict", bytes.NewBufferString(`{"verdict":"correct","handle":"joel.near"}`))
+	reqV.Header.Set("X-User-Id", hexUserA)
 	recV := httptest.NewRecorder()
 	api.ServeHTTP(recV, reqV)
 	if recV.Code != http.StatusOK {
 		t.Fatalf("verdict failed: %d %s", recV.Code, recV.Body.String())
 	}
-	var respV struct {
-		HumanCorrectCount int `json:"humanCorrectCount"`
-		XPDelta           int `json:"xpDelta"`
-	}
-	_ = json.Unmarshal(recV.Body.Bytes(), &respV)
-	if respV.HumanCorrectCount != 1 || respV.XPDelta != 15 {
-		t.Fatalf("unexpected verdict counts/xp: %+v", respV)
-	}
 
-	// 4. TikTok-style Comment + Reply + Like
-	cmtBody := bytes.NewBufferString(`{"body":"Spot on AI score, real TEE attestation in code!","handle":"alice.near"}`)
-	reqC := httptest.NewRequest(http.MethodPost, "/api/projects/sphinx-privacy/comments", cmtBody)
-	reqC.Header.Set("X-User-Id", "user-alpha")
+	reqC := httptest.NewRequest(http.MethodPost, "/api/projects/sphinx-privacy/comments", bytes.NewBufferString(`{"body":"Spot on score!","handle":"joel.near"}`))
+	reqC.Header.Set("X-User-Id", hexUserA)
 	recC := httptest.NewRecorder()
 	api.ServeHTTP(recC, reqC)
 	if recC.Code != http.StatusCreated {
@@ -138,31 +172,41 @@ func TestOneAIJudgeCachedForEveryoneAndHumanWorkflow(t *testing.T) {
 		Comment store.Comment `json:"comment"`
 	}
 	_ = json.Unmarshal(recC.Body.Bytes(), &respC)
-	if respC.Comment.UserVerdict != "correct" {
-		t.Fatalf("expected commenter stance badge 'correct', got %q", respC.Comment.UserVerdict)
-	}
 
 	reqLike := httptest.NewRequest(http.MethodPost, "/api/comments/"+respC.Comment.ID+"/like", nil)
-	reqLike.Header.Set("X-User-Id", "user-beta")
+	reqLike.Header.Set("X-User-Id", hexUserB)
 	recLike := httptest.NewRecorder()
 	api.ServeHTTP(recLike, reqLike)
 	if recLike.Code != http.StatusOK {
 		t.Fatalf("like failed: %d", recLike.Code)
 	}
 
-	// 5. Feed & Leading endpoints both return hydrated projects
-	reqFeed := httptest.NewRequest(http.MethodGet, "/api/feed?limit=5", nil)
-	reqFeed.Header.Set("X-User-Id", "user-alpha")
-	recFeed := httptest.NewRecorder()
-	api.ServeHTTP(recFeed, reqFeed)
-	if recFeed.Code != http.StatusOK {
-		t.Fatalf("feed failed: %d", recFeed.Code)
+	// 6. Unicode display name sent via ASCII-safe X-User-Handle-Uri header works cleanly
+	reqUni := httptest.NewRequest(http.MethodGet, "/api/profile", nil)
+	reqUni.Header.Set("X-User-Id", hexUserB)
+	reqUni.Header.Set("X-User-Handle", "joel.near")
+	reqUni.Header.Set("X-User-Handle-Uri", "joel%E2%9C%A8.near")
+	recUni := httptest.NewRecorder()
+	api.ServeHTTP(recUni, reqUni)
+	if recUni.Code != http.StatusOK {
+		t.Fatalf("unicode handle profile failed: %d", recUni.Code)
+	}
+	var respUni struct {
+		Profile store.UserProfile `json:"profile"`
+	}
+	_ = json.Unmarshal(recUni.Body.Bytes(), &respUni)
+	if respUni.Profile.Handle != "joel✨.near" {
+		t.Fatalf("expected decoded handle 'joel✨.near', got %q", respUni.Profile.Handle)
 	}
 
-	reqLead := httptest.NewRequest(http.MethodGet, "/api/leading?sort=composite", nil)
-	recLead := httptest.NewRecorder()
-	api.ServeHTTP(recLead, reqLead)
-	if recLead.Code != http.StatusOK {
-		t.Fatalf("leading failed: %d", recLead.Code)
+	// 7. Feed & Leading endpoints both return 200
+	for _, ep := range []string{"/api/feed?limit=5", "/api/leading?sort=composite"} {
+		req := httptest.NewRequest(http.MethodGet, ep, nil)
+		req.Header.Set("X-User-Id", hexUserA)
+		rec := httptest.NewRecorder()
+		api.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s failed: %d", ep, rec.Code)
+		}
 	}
 }

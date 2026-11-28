@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <rect x="3" y="5" width="58" height="56" rx="16" fill="#3B8E00"/>
+  <rect x="3" y="2" width="58" height="55" rx="16" fill="#58CC02"/>
+  <path d="M19 7H45C51.6 7 56 10.2 57.5 14.5C55.4 11.4 51.3 9.5 46 9.5H18C12.7 9.5 8.6 11.4 6.5 14.5C8 10.2 12.4 7 19 7Z" fill="#89E219" fill-opacity="0.7"/>
+  <!-- Bold geometric N + Play-Spark emblem -->
+  <path d="M17 44V20C17 17.8 18.8 16 21 16H22.2C23.8 16 25.2 16.9 26 18.3L38.2 38.6V20C38.2 17.8 40 16 42.2 16H43C45.2 16 47 17.8 47 20V44C47 46.2 45.2 48 43 48H41.8C40.2 48 38.8 47.1 38 45.7L25.8 25.4V44C25.8 46.2 24 48 21.8 48H21C18.8 48 17 46.2 17 44Z" fill="#FFFFFF"/>
+  <!-- Vibrant Duolingo Bee-Yellow 4-point AI Judge Spark -->
+  <path d="M51 9L52.8 14.2L58 16L52.8 17.8L51 23L49.2 17.8L44 16L49.2 14.2L51 9Z" fill="#FFC800"/>
+</svg>

@@ -1,9 +1,14 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { Flame, Check, X, MessageCircle, Award, Play, Save } from "lucide-react";
+import { Flame, Check, X, MessageCircle, Award, Play, Save, Copy, KeyRound } from "lucide-react";
 import type { Project, UserProfile } from "@/lib/types";
-import { fetchProfile, updateProfile } from "@/lib/api";
+import {
+  fetchProfile,
+  formatShortHexAccount,
+  getOrCreateJudgeIdentity,
+  updateProfile,
+} from "@/lib/api";
 import { levelFromXP, scoreColor } from "@/lib/format";
 import { NearstarterMascot } from "./BrandLogo";
 
@@ -16,6 +21,8 @@ const AVATAR_COLORS = ["#58CC02", "#1CB0F6", "#FFC800", "#CE82FF", "#FF4B4B", "#
 
 export function ProfileView({ onJumpToProject, onProfileUpdated }: ProfileViewProps) {
   const [profile, setProfile] = useState<UserProfile | null>(null);
+  const [hexAccount, setHexAccount] = useState("");
+  const [copiedHex, setCopiedHex] = useState(false);
   const [voted, setVoted] = useState<Project[]>([]);
   const [handleInput, setHandleInput] = useState("");
   const [color, setColor] = useState("#58CC02");
@@ -23,6 +30,9 @@ export function ProfileView({ onJumpToProject, onProfileUpdated }: ProfileViewPr
   const [savedMsg, setSavedMsg] = useState("");
 
   useEffect(() => {
+    const id = getOrCreateJudgeIdentity();
+    setHexAccount(id.userId);
+    setHandleInput(id.handle);
     void fetchProfile()
       .then((res) => {
         setProfile(res.profile);
@@ -33,6 +43,13 @@ export function ProfileView({ onJumpToProject, onProfileUpdated }: ProfileViewPr
       })
       .catch(() => {});
   }, [onProfileUpdated]);
+
+  const handleCopyHex = () => {
+    if (!hexAccount || !navigator.clipboard) return;
+    void navigator.clipboard.writeText(hexAccount);
+    setCopiedHex(true);
+    setTimeout(() => setCopiedHex(false), 1800);
+  };
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -67,12 +84,34 @@ export function ProfileView({ onJumpToProject, onProfileUpdated }: ProfileViewPr
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-2">
                 <h1 className="font-display text-[24px] font-bold text-white">
-                  {profile?.handle || "judge.near"}
+                  {profile?.handle || formatShortHexAccount(hexAccount || "000000000000")}
                 </h1>
                 <span className="rounded-xl bg-[#FFC800] px-2.5 py-0.5 text-[11px] font-black uppercase text-[#291E00]">
                   LVL {lvl.level} · {lvl.title}
                 </span>
               </div>
+
+              {/* Auto-generated 64-char NEAR Implicit Hex Account */}
+              {hexAccount && (
+                <div className="mt-2 flex flex-wrap items-center gap-2">
+                  <span className="inline-flex items-center gap-1 rounded-lg border border-[#58CC02]/35 bg-[#58CC02]/10 px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-[#89E219]">
+                    <KeyRound className="size-3" /> NEAR Hex Account
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleCopyHex}
+                    title="Click to copy your full 64-character NEAR hex implicit account"
+                    className="font-mono-code inline-flex max-w-full items-center gap-1.5 rounded-lg border border-[#2A3E49] bg-[#0E171D] px-2.5 py-0.5 text-[11px] font-bold text-[#B8CBD5] transition hover:border-[#58CC02] hover:text-white"
+                  >
+                    <span className="truncate max-w-[210px] sm:max-w-[360px]">{hexAccount}</span>
+                    {copiedHex ? (
+                      <Check className="size-3 shrink-0 text-[#58CC02]" />
+                    ) : (
+                      <Copy className="size-3 shrink-0" />
+                    )}
+                  </button>
+                </div>
+              )}
 
               {/* XP Bar */}
               <div className="mt-2.5 max-w-md">
@@ -128,10 +167,10 @@ export function ProfileView({ onJumpToProject, onProfileUpdated }: ProfileViewPr
             </div>
           </div>
 
-          {/* Handle Customization */}
+          {/* Display Name Customization */}
           <form onSubmit={handleSave} className="mt-5 border-t border-[#20323C] pt-4">
             <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#9EB3BF]">
-              Customize Your Judge Handle (shown on TikTok comments)
+              Change Your Display Name (linked to your NEAR hex account)
             </p>
             <div className="mt-2 flex flex-wrap items-center gap-2.5">
               <input

@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/url"
+	"os"
 	"strconv"
 	"strings"
 	"sync"
@@ -19,30 +21,36 @@ import (
 )
 
 type API struct {
-	store store.Store
-	judge *judge.Engine
-	media *xmedia.Resolver
-	loops *loops.Client
-	mux   *http.ServeMux
+	store    store.Store
+	judge    *judge.Engine
+	media    *xmedia.Resolver
+	loops    *loops.Client
+	adminKey string
+	mux      *http.ServeMux
 }
 
 func New(st store.Store, je *judge.Engine) *API {
 	a := &API{
-		store: st,
-		judge: je,
-		media: xmedia.NewResolver(st),
-		loops: loops.NewClient(),
-		mux:   http.NewServeMux(),
+		store:    st,
+		judge:    je,
+		media:    xmedia.NewResolver(st),
+		loops:    loops.NewClient(),
+		adminKey: os.Getenv("ADMIN_UPLOAD_KEY"),
+		mux:      http.NewServeMux(),
 	}
 	a.registerRoutes()
 	return a
+}
+
+func (a *API) SetAdminUploadKey(key string) {
+	a.adminKey = strings.TrimSpace(key)
 }
 
 func (a *API) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// CORS headers for local dev & Cloudflare Worker cross-origin support
 	w.Header().Set("Access-Control-Allow-Origin", "*")
 	w.Header().Set("Access-Control-Allow-Methods", "GET, HEAD, POST, PATCH, OPTIONS")
-	w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Range, X-User-Id, X-User-Handle, Authorization")
+	w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Range, X-User-Id, X-User-Handle, X-User-Handle-Uri, Authorization")
 	if r.Method == http.MethodOptions {
 		w.WriteHeader(http.StatusNoContent)
 		return
@@ -69,6 +77,7 @@ func (a *API) registerRoutes() {
 	a.mux.HandleFunc("POST /api/engagement", a.handleEngagement)
 	a.mux.HandleFunc("GET /api/profile", a.handleGetProfile)
 	a.mux.HandleFunc("PATCH /api/profile", a.handleUpdateProfile)
+	a.mux.HandleFunc("POST /api/admin/judgements", a.handleUploadJudgements)
 	a.mux.HandleFunc("POST /api/admin/sync", a.handleAdminSync)
 }
 
@@ -83,6 +92,11 @@ func getUserID(r *http.Request) string {
 }
 
 func getUserHandle(r *http.Request) string {
+	if encoded := strings.TrimSpace(r.Header.Get("X-User-Handle-Uri")); encoded != "" {
+		if decoded, err := url.PathUnescape(encoded); err == nil && strings.TrimSpace(decoded) != "" {
+			return strings.TrimSpace(decoded)
+		}
+	}
 	return strings.TrimSpace(r.Header.Get("X-User-Handle"))
 }
 
@@ -192,14 +206,13 @@ func (a *API) handleFeed(w http.ResponseWriter, r *http.Request) {
 		PinProjectID: pinSlug,
 	})
 
-	// Concurrently hydrate cached 1-AI-Judge verdicts AND playable X video/iframe media
+	// Concurrently hydrate ONLY pre-uploaded AI verdicts (zero server-side judging!) AND playable X video/iframe media
 	var wg sync.WaitGroup
 	for i := range ranked {
 		wg.Add(2)
 		go func(idx int) {
 			defer wg.Done()
-			j, err := a.judge.EvaluateOrCached(ctx, &ranked[idx])
-			if err == nil && j != nil {
+			if j := a.judge.GetUploadedOnly(ctx, &ranked[idx]); j != nil {
 				ranked[idx].AIJudgement = j
 				score := j.OverallScore
 				ranked[idx].AIScore = &score
@@ -225,6 +238,7 @@ func (a *API) handleFeed(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleLeading serves the "Leading" leaderboard tab alongside the AI Judge FYP.
+// Uses strictly pre-uploaded AI judgements stored in D1 (never judges on the server).
 func (a *API) handleLeading(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	userID := getUserID(r)
@@ -242,22 +256,6 @@ func (a *API) handleLeading(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
-	}
-
-	// If leaderboard is empty because no projects have been judged in this track yet,
-	// eagerly judge top 6 candidates so the Leading tab is never empty!
-	if len(entries) == 0 && offset == 0 && sortBy != "disputed" {
-		cands, _ := a.store.ListCandidateProjects(ctx, trackSlug, 6)
-		var wg sync.WaitGroup
-		for i := range cands {
-			wg.Add(1)
-			go func(idx int) {
-				defer wg.Done()
-				_, _ = a.judge.EvaluateOrCached(ctx, &cands[idx])
-			}(i)
-		}
-		wg.Wait()
-		entries, total, _ = a.store.GetLeaderboard(ctx, sortBy, trackSlug, userID, limit, offset)
 	}
 
 	writeJSON(w, http.StatusOK, map[string]any{
@@ -306,7 +304,7 @@ func (a *API) handleGetProject(w http.ResponseWriter, r *http.Request) {
 	go func() {
 		defer wg.Done()
 		if p.AIJudgement == nil {
-			if j, err := a.judge.EvaluateOrCached(ctx, p); err == nil && j != nil {
+			if j := a.judge.GetUploadedOnly(ctx, p); j != nil {
 				p.AIJudgement = j
 				score := j.OverallScore
 				p.AIScore = &score
@@ -583,6 +581,69 @@ func (a *API) handleUpdateProfile(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"profile": profile})
 }
 
+// handleUploadJudgements ingests offline-computed AI Judge verdicts uploaded by the organizers.
+// Judging is performed offline and uploaded here (or via cmd/upload-judgements), never computed on the server.
+func (a *API) handleUploadJudgements(w http.ResponseWriter, r *http.Request) {
+	if expected := strings.TrimSpace(a.adminKey); expected != "" {
+		provided := strings.TrimSpace(r.Header.Get("X-Admin-Key"))
+		if provided == "" {
+			auth := strings.TrimSpace(r.Header.Get("Authorization"))
+			if strings.HasPrefix(strings.ToLower(auth), "bearer ") {
+				provided = strings.TrimSpace(auth[7:])
+			}
+		}
+		if provided != expected {
+			writeErr(w, http.StatusUnauthorized, "invalid admin upload key")
+			return
+		}
+	}
+
+	var req struct {
+		Judgements []struct {
+			Slug string `json:"slug,omitempty"`
+			store.AIJudgement
+		} `json:"judgements"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 10<<20)).Decode(&req); err != nil {
+		writeErr(w, http.StatusBadRequest, "invalid json payload: expected {\"judgements\": [...]}")
+		return
+	}
+	if len(req.Judgements) == 0 {
+		writeErr(w, http.StatusBadRequest, "judgements array is empty")
+		return
+	}
+
+	ctx := r.Context()
+	uploaded := 0
+	var failed []string
+	for _, item := range req.Judgements {
+		j := item.AIJudgement
+		slug := strings.TrimSpace(item.Slug)
+		if j.ProjectID == "" && slug != "" {
+			if p, err := a.store.GetProjectBySlug(ctx, slug, ""); err == nil && p != nil {
+				j.ProjectID = p.ID
+				if j.TrackSlug == "" {
+					j.TrackSlug = p.PrimaryTrack
+				}
+			}
+		}
+		if j.ProjectID == "" {
+			failed = append(failed, slug)
+			continue
+		}
+		if err := a.judge.UploadJudgement(ctx, slug, &j); err != nil {
+			failed = append(failed, j.ProjectID)
+			continue
+		}
+		uploaded++
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"uploaded": uploaded,
+		"failed":   len(failed),
+	})
+}
+
 // handleAdminSync pulls the latest page(s) of NEAR Hackathon projects live from loops.house.
 func (a *API) handleAdminSync(w http.ResponseWriter, r *http.Request) {
 	pages := parseIntParam(r.URL.Query().Get("pages"), 2, 1, 20)
@@ -635,30 +696,4 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 
 func writeErr(w http.ResponseWriter, status int, msg string) {
 	writeJSON(w, status, map[string]any{"error": msg})
-}
-
-// PrewarmJudgements evaluates a small starter batch of projects on boot so the Leading tab has instant cached scores.
-func (a *API) PrewarmJudgements(ctx context.Context, count int) {
-	cands, err := a.store.ListCandidateProjects(ctx, "", count)
-	if err != nil || len(cands) == 0 {
-		return
-	}
-	sem := make(chan struct{}, 4)
-	var wg sync.WaitGroup
-	for i := range cands {
-		if cands[i].AIScore != nil {
-			continue
-		}
-		wg.Add(1)
-		sem <- struct{}{}
-		go func(p store.Project) {
-			defer wg.Done()
-			defer func() { <-sem }()
-			cCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
-			defer cancel()
-			_, _ = a.judge.EvaluateOrCached(cCtx, &p)
-			_ = a.media.ResolveOrCached(cCtx, &p)
-		}(cands[i])
-	}
-	wg.Wait()
 }

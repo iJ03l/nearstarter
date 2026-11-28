@@ -71,8 +71,19 @@ func main() {
 	judgeEngine := judge.NewEngine(st)
 	api := server.New(st, judgeEngine)
 
-	// Background warm-up of top 12 projects so Leading & initial FYP load instantaneously
-	go api.PrewarmJudgements(context.Background(), 12)
+	// Load offline-judged verdicts if present locally (judging is done offline & uploaded, never on the server)
+	if rawJ, err := readFirstExisting(envOr("JUDGEMENTS_PATH", "../../data/ai-judgements.json"), "./data/ai-judgements.json"); err == nil {
+		var uploaded []store.AIJudgement
+		if err := json.Unmarshal(rawJ, &uploaded); err == nil && len(uploaded) > 0 {
+			loaded := 0
+			for i := range uploaded {
+				if err := st.SaveAIJudgement(ctx, &uploaded[i]); err == nil {
+					loaded++
+				}
+			}
+			log.Printf("[judgements] Loaded %d pre-uploaded AI verdicts into local DB", loaded)
+		}
+	}
 
 	srv := &http.Server{
 		Addr:              ":" + port,

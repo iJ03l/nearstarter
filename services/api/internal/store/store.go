@@ -399,15 +399,35 @@ func (s *SQLiteStore) GetAIJudgement(ctx context.Context, projectID string) (*AI
 	return &j, nil
 }
 
-// SaveAIJudgement stores the canonical 1-AI-Judge result using INSERT OR IGNORE so the first judge verdict stays immutable and cached for everyone.
+// SaveAIJudgement stores an uploaded canonical 1-AI-Judge result and updates the denormalized project ai_score.
 func (s *SQLiteStore) SaveAIJudgement(ctx context.Context, j *AIJudgement) error {
+	if j.JudgedAt == "" {
+		j.JudgedAt = time.Now().UTC().Format(time.RFC3339)
+	}
 	_, err := s.db.ExecContext(ctx, `
-		INSERT OR IGNORE INTO ai_judgements (
+		INSERT INTO ai_judgements (
 			project_id, judge_id, model_name, engine_mode, track_slug,
 			overall_score, grand_prize_score, verdict_tier, headline, summary,
 			track_criteria_json, grand_prize_criteria_json, strengths_json,
 			weaknesses_json, tech_markers_found_json, repo_evidence_json, judged_at
 		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT(project_id) DO UPDATE SET
+			judge_id = excluded.judge_id,
+			model_name = excluded.model_name,
+			engine_mode = excluded.engine_mode,
+			track_slug = excluded.track_slug,
+			overall_score = excluded.overall_score,
+			grand_prize_score = excluded.grand_prize_score,
+			verdict_tier = excluded.verdict_tier,
+			headline = excluded.headline,
+			summary = excluded.summary,
+			track_criteria_json = excluded.track_criteria_json,
+			grand_prize_criteria_json = excluded.grand_prize_criteria_json,
+			strengths_json = excluded.strengths_json,
+			weaknesses_json = excluded.weaknesses_json,
+			tech_markers_found_json = excluded.tech_markers_found_json,
+			repo_evidence_json = excluded.repo_evidence_json,
+			judged_at = excluded.judged_at
 	`,
 		j.ProjectID, j.JudgeID, j.ModelName, j.EngineMode, j.TrackSlug,
 		j.OverallScore, j.GrandPrizeScore, j.VerdictTier, j.Headline, j.Summary,
@@ -424,9 +444,8 @@ func (s *SQLiteStore) SaveAIJudgement(ctx context.Context, j *AIJudgement) error
 	}
 
 	_, err = s.db.ExecContext(ctx, `
-		UPDATE projects SET ai_score = (SELECT overall_score FROM ai_judgements WHERE project_id = ?)
-		WHERE id = ?
-	`, j.ProjectID, j.ProjectID)
+		UPDATE projects SET ai_score = ? WHERE id = ?
+	`, j.OverallScore, j.ProjectID)
 	return err
 }
 
@@ -927,11 +946,14 @@ func (s *SQLiteStore) GetTrackStats(ctx context.Context) ([]TrackStats, error) {
 
 func (s *SQLiteStore) GetOrCreateUserProfile(ctx context.Context, userID, handle string) (*UserProfile, error) {
 	if handle == "" {
-		suffix := userID
-		if len(suffix) > 6 {
-			suffix = suffix[len(suffix)-6:]
+		clean := strings.ToLower(strings.TrimSpace(userID))
+		if len(clean) == 64 && isHexString(clean) {
+			handle = clean[:6] + "..." + clean[len(clean)-4:]
+		} else if len(clean) > 10 {
+			handle = clean[:6] + "..." + clean[len(clean)-4:]
+		} else {
+			handle = "near-" + clean
 		}
-		handle = "judge-" + strings.ToLower(suffix) + ".near"
 	}
 	today := time.Now().UTC().Format("2006-01-02")
 	_, _ = s.db.ExecContext(ctx, `
@@ -1132,4 +1154,17 @@ func newID(prefix string) string {
 	var b [8]byte
 	_, _ = rand.Read(b[:])
 	return prefix + "_" + hex.EncodeToString(b[:])
+}
+
+func isHexString(s string) bool {
+	if s == "" {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')) {
+			return false
+		}
+	}
+	return true
 }

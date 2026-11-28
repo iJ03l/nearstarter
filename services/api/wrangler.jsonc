@@ -18,8 +18,8 @@
     }
   },
   // 100% Cloudflare Free Plan architecture:
-  // Pure-Go backend compiled to WebAssembly (2.3 MiB gzip, < 3 MiB Free limit),
-  // zero Containers and zero paid Durable Objects!
+  // Pure-Go backend compiled to WebAssembly (< 3 MiB gzip Free limit),
+  // zero Containers, zero Durable Objects, zero server-side AI judging!
   "d1_databases": [
     {
       "binding": "DB",
@@ -33,11 +33,5 @@
       "binding": "AI_JUDGE_CACHE",
       "id": "a1ec7b514b524c3b8d0dd067345eb683"
     }
-  ],
-  "ai": {
-    "binding": "AI"
-  },
-  "vars": {
-    "WORKERS_AI_MODEL": "@cf/meta/llama-3.1-8b-instruct-fast"
-  }
+  ]
 }

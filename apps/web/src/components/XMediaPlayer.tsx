@@ -3,7 +3,6 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   Play,
-  Pause,
   Volume2,
   VolumeX,
   Maximize2,
@@ -24,7 +23,7 @@ const RE_DIRECT_VID = /\.(?:mp4|webm|mov)(?:\?.*)?$/i;
 
 /**
  * Pure client-side fallback media parser so every project with an X, YouTube, or MP4 link
- * immediately renders a playable embed even if backend media metadata wasn't attached.
+ * immediately knows its embed/video URL.
  */
 export function extractFallbackMedia(project: Project): ProjectMedia {
   if (project.media && project.media.kind !== "none") {
@@ -84,11 +83,16 @@ export function hasPlayableMedia(project: Project): boolean {
   return extractFallbackMedia(project).kind !== "none";
 }
 
-function formatTime(sec: number): string {
-  if (!Number.isFinite(sec) || sec <= 0) return "0:00";
-  const m = Math.floor(sec / 60);
-  const s = Math.floor(sec % 60);
-  return `${m}:${s < 10 ? "0" : ""}${s}`;
+/**
+ * Global DOM safeguard: guarantees strictly ONE video can ever play at a time across the entire feed.
+ */
+function pauseAllOtherVideos(keep: HTMLVideoElement | null) {
+  if (typeof document === "undefined") return;
+  document.querySelectorAll("video").forEach((el) => {
+    if (el !== keep && !el.paused) {
+      el.pause();
+    }
+  });
 }
 
 interface XMediaPlayerProps {
@@ -117,7 +121,7 @@ export function XMediaPlayer({
     setMedia(initialMedia);
   }, [initialMedia]);
 
-  // If the card arrived with an unresolved X post (e.g. feed timeout), lazily resolve once when active
+  // Lazily resolve X post once when active if backend returned unresolved x_post
   const fetchedSlugRef = useRef<string>("");
   useEffect(() => {
     if (
@@ -142,21 +146,23 @@ export function XMediaPlayer({
   const hasNativeVideo =
     (media.kind === "x_video" || media.kind === "direct_video") && Boolean(media.videoUrl);
   const hasPhoto = media.kind === "x_photo" && Boolean(media.photoUrls && media.photoUrls.length > 0);
-  const hasXIframe = Boolean(media.embedUrl && (media.tweetId || media.kind === "x_post" || media.kind === "x_video" || media.kind === "x_photo"));
+  const hasXIframe = Boolean(
+    media.embedUrl &&
+      (media.tweetId || media.kind === "x_post" || media.kind === "x_video" || media.kind === "x_photo"),
+  );
   const isYouTube = media.kind === "youtube" && Boolean(media.embedUrl);
 
-  // Default mode: playable native video when MP4 exists, else X iframe / YouTube iframe
-  const defaultMode: PlayerMode = hasNativeVideo ? "native" : "iframe";
+  const defaultMode: PlayerMode = hasNativeVideo ? "native" : hasPhoto ? "photo" : "iframe";
   const [mode, setMode] = useState<PlayerMode>(defaultMode);
   const [userChoseMode, setUserChoseMode] = useState(false);
 
   useEffect(() => {
     if (!userChoseMode) {
-      setMode(hasNativeVideo ? "native" : "iframe");
+      setMode(hasNativeVideo ? "native" : hasPhoto ? "photo" : "iframe");
     }
-  }, [hasNativeVideo, userChoseMode]);
+  }, [hasNativeVideo, hasPhoto, userChoseMode]);
 
-  // Native video resilience: 0 = direct video.twimg.com (no-referrer), 1 = Range proxy /api/media/stream, 2 = X iframe fallback
+  // Resilience: 0 = direct Twimg (no-referrer), 1 = /api/media/stream Range proxy, 2 = X iframe
   const [srcStage, setSrcStage] = useState<0 | 1 | 2>(0);
   const [fillMode, setFillMode] = useState<"contain" | "cover">("contain");
   const [paused, setPaused] = useState(false);
@@ -167,13 +173,13 @@ export function XMediaPlayer({
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
 
-  // Reset source stage when videoUrl changes
   useEffect(() => {
     setSrcStage(0);
     setPaused(false);
     setCurrentTime(0);
     setDuration(media.durationMs ? media.durationMs / 1000 : 0);
-  }, [media.videoUrl, media.durationMs]);
+    setIframeLoaded(false);
+  }, [media.videoUrl, media.durationMs, project.id]);
 
   const resolvedVideoSrc = useMemo(() => {
     if (!media.videoUrl) return "";
@@ -181,34 +187,53 @@ export function XMediaPlayer({
     return `/api/media/stream?url=${encodeURIComponent(media.videoUrl)}`;
   }, [media.videoUrl, srcStage]);
 
-  // TikTok Snap Autoplay / Auto-Pause synced to isActive
+  // Strict single-active playback control: ONLY play when isActive === true!
   useEffect(() => {
     const v = videoRef.current;
-    if (!v || mode !== "native" || !hasNativeVideo || srcStage === 2) return;
+    if (!v) return;
+    v.defaultMuted = muted;
     v.muted = muted;
 
-    if (isActive && !paused) {
-      const p = v.play();
-      if (p && typeof p.catch === "function") {
-        p.catch(() => {
-          // Browser blocked unmuted autoplay -> fall back to muted autoplay so video ALWAYS plays
-          if (!v.muted) {
-            v.muted = true;
-            void v.play().catch(() => {});
-          }
-        });
+    if (!isActive || mode !== "native" || !hasNativeVideo || srcStage === 2) {
+      if (!v.paused) {
+        v.pause();
       }
-    } else {
-      v.pause();
+      return;
+    }
+
+    if (paused) {
+      if (!v.paused) v.pause();
+      return;
+    }
+
+    pauseAllOtherVideos(v);
+    const p = v.play();
+    if (p && typeof p.catch === "function") {
+      p.catch(() => {
+        if (!v.muted) {
+          v.muted = true;
+          void v.play().catch(() => {});
+        }
+      });
     }
   }, [isActive, paused, muted, mode, hasNativeVideo, srcStage, resolvedVideoSrc]);
 
-  // Reset manual pause when swiping back into a reel
+  // Pause immediately on unmount or when swiping away; clear manual pause when entering
   useEffect(() => {
     if (isActive) {
       setPaused(false);
+    } else if (videoRef.current && !videoRef.current.paused) {
+      videoRef.current.pause();
     }
   }, [isActive]);
+
+  useEffect(() => {
+    return () => {
+      if (videoRef.current && !videoRef.current.paused) {
+        videoRef.current.pause();
+      }
+    };
+  }, []);
 
   const handleVideoError = () => {
     if (srcStage === 0) {
@@ -223,9 +248,10 @@ export function XMediaPlayer({
 
   const togglePlayPause = () => {
     const v = videoRef.current;
-    if (!v) return;
+    if (!v || !isActive) return;
     if (v.paused) {
       setPaused(false);
+      pauseAllOtherVideos(v);
       void v.play().catch(() => {});
       onVideoEngage?.();
     } else {
@@ -243,7 +269,7 @@ export function XMediaPlayer({
     }
   };
 
-  // Spacebar toggles play/pause on the active native video
+  // Spacebar toggles play/pause ONLY on the active native video
   useEffect(() => {
     if (!isActive || mode !== "native" || !hasNativeVideo) return;
     const onKey = (e: KeyboardEvent) => {
@@ -260,6 +286,7 @@ export function XMediaPlayer({
         if (!v) return;
         if (v.paused) {
           setPaused(false);
+          pauseAllOtherVideos(v);
           void v.play().catch(() => {});
         } else {
           setPaused(true);
@@ -275,141 +302,116 @@ export function XMediaPlayer({
   const xSourceUrl = media.xUrl || project.demoUrl;
 
   return (
-    <div className="relative flex h-full w-full flex-col overflow-hidden rounded-2xl border-2 border-[#2A3E49] bg-[#080F14]">
-      {/* Ambient Blurred Poster Backdrop for 16:9 demos inside 9:16 TikTok stage */}
-      {media.posterUrl && mode === "native" && (
+    <div className="relative h-full w-full overflow-hidden bg-[#060B0E]">
+      {/* Subtle Ambient Blurred Backdrop behind 16:9 screen recordings */}
+      {media.posterUrl && (mode === "native" || mode === "photo") && (
         <img
           src={media.posterUrl}
           alt=""
           aria-hidden="true"
           referrerPolicy="no-referrer"
-          className="pointer-events-none absolute inset-0 h-full w-full scale-110 object-cover opacity-35 blur-2xl"
+          className="pointer-events-none absolute inset-0 h-full w-full scale-110 object-cover opacity-30 blur-2xl"
         />
       )}
 
-      {/* Top Floating Media Toolbar: Native <-> X Iframe Switcher + Sound / Fit Controls */}
-      <div className="pointer-events-none absolute inset-x-2 top-2 z-20 flex items-center justify-between gap-1.5">
-        {/* Left: Native Player vs X Iframe toggle */}
-        <div className="pointer-events-auto inline-flex items-center gap-0.5 rounded-full border border-white/15 bg-[#0B141A]/85 p-0.5 shadow-lg backdrop-blur-md">
-          {hasNativeVideo && srcStage < 2 && (
+      {/* Minimal Unobtrusive Top-Right Floating Controls (tucked cleanly below the top switcher) */}
+      <div className="pointer-events-auto absolute right-2.5 top-12 z-20 flex items-center gap-1.5 md:right-3 md:top-13">
+        {mode === "native" && hasNativeVideo && srcStage < 2 && (
+          <>
             <button
               type="button"
-              onClick={() => {
-                setUserChoseMode(true);
-                setMode("native");
+              onClick={(e) => {
+                e.stopPropagation();
+                onToggleMute();
               }}
-              className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[10.5px] font-extrabold transition ${
-                mode === "native"
-                  ? "bg-[#58CC02] text-[#0B1C04]"
-                  : "text-[#B8CBD5] hover:text-white"
+              aria-label={muted ? "Unmute video" : "Mute video"}
+              className={`flex size-8 items-center justify-center rounded-full border backdrop-blur-md transition ${
+                muted
+                  ? "border-[#FFC800]/60 bg-black/45 text-[#FFC800]"
+                  : "border-[#58CC02]/60 bg-black/45 text-[#89E219]"
               }`}
+              title={muted ? "Unmute (M)" : "Mute (M)"}
             >
-              <Film className="size-3" />
-              <span>Video</span>
+              {muted ? <VolumeX className="size-4" /> : <Volume2 className="size-4" />}
             </button>
-          )}
-          {hasPhoto && (
             <button
               type="button"
-              onClick={() => {
-                setUserChoseMode(true);
-                setMode("photo");
+              onClick={(e) => {
+                e.stopPropagation();
+                setFillMode((f) => (f === "contain" ? "cover" : "contain"));
               }}
-              className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[10.5px] font-extrabold transition ${
-                mode === "photo"
-                  ? "bg-[#58CC02] text-[#0B1C04]"
-                  : "text-[#B8CBD5] hover:text-white"
-              }`}
+              aria-label="Toggle fit or fill"
+              title={fillMode === "contain" ? "Fill screen" : "Fit full video"}
+              className="flex size-8 items-center justify-center rounded-full border border-white/15 bg-black/45 text-white/85 backdrop-blur-md transition hover:text-white"
             >
-              <ImageIcon className="size-3" />
-              <span>Photo</span>
+              {fillMode === "contain" ? (
+                <Maximize2 className="size-3.5" />
+              ) : (
+                <Minimize2 className="size-3.5" />
+              )}
             </button>
-          )}
-          {hasXIframe && (
-            <button
-              type="button"
-              onClick={() => {
-                setUserChoseMode(true);
-                setMode("iframe");
-              }}
-              className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[10.5px] font-extrabold transition ${
-                mode === "iframe"
-                  ? "bg-white text-[#0B141A]"
-                  : "text-[#B8CBD5] hover:text-white"
-              }`}
-            >
-              <Tv className="size-3" />
-              <span>𝕏 Embed</span>
-            </button>
-          )}
-          {isYouTube && (
-            <span className="inline-flex items-center gap-1 rounded-full bg-[#FF4B4B] px-2.5 py-1 text-[10.5px] font-extrabold text-white">
-              <Tv className="size-3" />
-              <span>YouTube</span>
-            </span>
-          )}
-        </div>
+          </>
+        )}
 
-        {/* Right: Sound, Fit/Fill & Open on X */}
-        <div className="pointer-events-auto flex items-center gap-1">
-          {mode === "native" && hasNativeVideo && srcStage < 2 && (
-            <>
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onToggleMute();
-                }}
-                aria-label={muted ? "Unmute video" : "Mute video"}
-                className={`inline-flex h-7 items-center gap-1 rounded-full border px-2.5 text-[10.5px] font-extrabold backdrop-blur-md transition ${
-                  muted
-                    ? "border-[#FFC800]/60 bg-[#0B141A]/85 text-[#FFC800] hover:bg-[#FFC800] hover:text-[#291E00]"
-                    : "border-[#58CC02]/60 bg-[#58CC02]/20 text-[#89E219] hover:bg-[#58CC02]/35"
-                }`}
-              >
-                {muted ? <VolumeX className="size-3.5" /> : <Volume2 className="size-3.5" />}
-                <span>{muted ? "Unmute" : "Sound"}</span>
-              </button>
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setFillMode((f) => (f === "contain" ? "cover" : "contain"));
-                }}
-                title={fillMode === "contain" ? "Zoom to fill frame" : "Fit full video"}
-                aria-label="Toggle video fit or fill"
-                className="flex size-7 items-center justify-center rounded-full border border-white/15 bg-[#0B141A]/85 text-[#B8CBD5] backdrop-blur-md transition hover:border-white/40 hover:text-white"
-              >
-                {fillMode === "contain" ? (
-                  <Maximize2 className="size-3.5" />
-                ) : (
-                  <Minimize2 className="size-3.5" />
-                )}
-              </button>
-            </>
-          )}
+        {/* 1-Tap Switch between Native Video / Photo and Official Live 𝕏 Iframe */}
+        {hasXIframe && (hasNativeVideo || hasPhoto) && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              setUserChoseMode(true);
+              setMode((cur) =>
+                cur === "iframe" ? (hasNativeVideo && srcStage < 2 ? "native" : "photo") : "iframe",
+              );
+            }}
+            title={mode === "iframe" ? "Switch to native player" : "Switch to live X iframe embed"}
+            className={`inline-flex h-8 items-center gap-1 rounded-full border px-2.5 text-[11px] font-extrabold backdrop-blur-md transition ${
+              mode === "iframe"
+                ? "border-white/50 bg-white text-[#0B141A]"
+                : "border-white/15 bg-black/45 text-white/90 hover:border-white/40"
+            }`}
+          >
+            {mode === "iframe" ? (
+              hasNativeVideo && srcStage < 2 ? (
+                <>
+                  <Film className="size-3" />
+                  <span>Video</span>
+                </>
+              ) : (
+                <>
+                  <ImageIcon className="size-3" />
+                  <span>Photo</span>
+                </>
+              )
+            ) : (
+              <>
+                <Tv className="size-3" />
+                <span>𝕏</span>
+              </>
+            )}
+          </button>
+        )}
 
-          {xSourceUrl && (
-            <a
-              href={xSourceUrl}
-              target="_blank"
-              rel="noreferrer"
-              onClick={(e) => e.stopPropagation()}
-              title="Open original demo post"
-              className="flex size-7 items-center justify-center rounded-full border border-white/15 bg-[#0B141A]/85 text-[#B8CBD5] backdrop-blur-md transition hover:border-[#1CB0F6] hover:text-[#1CB0F6]"
-            >
-              <ExternalLink className="size-3.5" />
-            </a>
-          )}
-        </div>
+        {xSourceUrl && mode === "iframe" && (
+          <a
+            href={xSourceUrl}
+            target="_blank"
+            rel="noreferrer"
+            onClick={(e) => e.stopPropagation()}
+            title="Open original post on X"
+            className="flex size-8 items-center justify-center rounded-full border border-white/15 bg-black/45 text-white/85 backdrop-blur-md hover:text-[#1CB0F6]"
+          >
+            <ExternalLink className="size-3.5" />
+          </a>
+        )}
       </div>
 
       {/* ============================================================ */}
-      {/* STAGE 1: PLAYABLE NATIVE HTML5 VIDEO (X MP4 / DIRECT VIDEO)  */}
+      {/* MODE 1: FULL-BLEED PLAYABLE NATIVE VIDEO (STRICTLY ACTIVE)   */}
       {/* ============================================================ */}
       {mode === "native" && hasNativeVideo && srcStage < 2 && (
         <div
-          className="relative flex flex-1 cursor-pointer items-center justify-center overflow-hidden"
+          className="relative flex h-full w-full cursor-pointer items-center justify-center"
           onClick={togglePlayPause}
         >
           {isNearActive ? (
@@ -418,157 +420,157 @@ export function XMediaPlayer({
               key={resolvedVideoSrc}
               src={resolvedVideoSrc}
               poster={media.posterUrl || undefined}
+              autoPlay={false}
               muted={muted}
               loop
               playsInline
               preload={isActive ? "auto" : "metadata"}
               onError={handleVideoError}
-              onWaiting={() => setBuffering(true)}
-              onPlaying={() => {
+              onPlay={(e) => {
+                if (!isActive) {
+                  e.currentTarget.pause();
+                  return;
+                }
+                pauseAllOtherVideos(e.currentTarget);
                 setBuffering(false);
                 setPaused(false);
               }}
-              onCanPlay={() => setBuffering(false)}
+              onPlaying={(e) => {
+                if (!isActive) {
+                  e.currentTarget.pause();
+                  return;
+                }
+                pauseAllOtherVideos(e.currentTarget);
+              }}
+              onWaiting={() => setBuffering(true)}
+              onCanPlay={(e) => {
+                setBuffering(false);
+                const el = e.currentTarget;
+                if (!isActive) {
+                  if (!el.paused) el.pause();
+                  return;
+                }
+                if (!paused && el.paused) {
+                  pauseAllOtherVideos(el);
+                  void el.play().catch(() => {});
+                }
+              }}
               onLoadedMetadata={(e) => {
                 const d = e.currentTarget.duration;
                 if (Number.isFinite(d) && d > 0) setDuration(d);
               }}
               onTimeUpdate={(e) => setCurrentTime(e.currentTarget.currentTime)}
-              className={`relative z-10 h-full w-full transition-all ${
+              className={`relative z-10 h-full w-full ${
                 fillMode === "cover" ? "object-cover" : "object-contain"
               }`}
             />
           ) : media.posterUrl ? (
             <img
               src={media.posterUrl}
-              alt={`${project.name} video preview`}
+              alt={`${project.name} preview`}
               referrerPolicy="no-referrer"
               className="relative z-10 h-full w-full object-contain opacity-85"
             />
           ) : null}
 
-          {/* Centered Buffering Spinner */}
           {buffering && !paused && isActive && (
             <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center">
-              <div className="flex size-14 items-center justify-center rounded-full bg-black/55 backdrop-blur-md">
-                <Loader2 className="size-7 animate-spin text-[#58CC02]" />
+              <div className="flex size-12 items-center justify-center rounded-full bg-black/50 backdrop-blur-md">
+                <Loader2 className="size-6 animate-spin text-[#58CC02]" />
               </div>
             </div>
           )}
 
-          {/* Classic TikTok Centered Play Icon when Paused */}
-          {paused && (
-            <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center bg-black/25">
-              <div className="flex size-16 items-center justify-center rounded-full border-2 border-[#58CC02] bg-[#0E171D]/80 text-[#58CC02] shadow-2xl backdrop-blur-md">
-                <Play className="ml-1 size-8 fill-[#58CC02]" />
+          {paused && isActive && (
+            <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center">
+              <div className="flex size-16 items-center justify-center rounded-full bg-black/55 text-white shadow-2xl backdrop-blur-md">
+                <Play className="ml-1 size-8 fill-white" />
               </div>
             </div>
           )}
 
-          {/* Interactive Bottom Scrub Bar + Time Readout */}
+          {/* Ultra-Slim TikTok Bottom Scrub Bar */}
           <div
-            className="absolute inset-x-0 bottom-0 z-20 bg-gradient-to-t from-black/85 via-black/45 to-transparent px-3 pb-2 pt-5"
+            className="absolute inset-x-0 bottom-0 z-30 h-4 px-0 pt-2.5"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="mb-1 flex items-center justify-between text-[10.5px] font-extrabold text-white/90">
-              <button
-                type="button"
-                onClick={togglePlayPause}
-                className="inline-flex items-center gap-1 hover:text-[#58CC02]"
-              >
-                {paused ? <Play className="size-3 fill-current" /> : <Pause className="size-3 fill-current" />}
-                <span>
-                  {media.authorHandle ? `@${media.authorHandle}` : "X Demo"}
-                </span>
-              </button>
-              <span className="font-mono-code tabular-nums text-[10px] text-[#B8CBD5]">
-                {formatTime(currentTime)} / {formatTime(duration)}
-              </span>
-            </div>
-
-            <div className="relative flex h-3 items-center">
-              <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/25">
-                <div
-                  className="h-full rounded-full bg-[#58CC02] transition-[width] duration-150"
-                  style={{ width: `${progressPct}%` }}
-                />
-              </div>
-              <input
-                type="range"
-                min={0}
-                max={duration || 100}
-                step={0.1}
-                value={currentTime}
-                onChange={handleSeek}
-                aria-label="Seek demo video"
-                className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+            <div className="h-[3px] w-full overflow-hidden bg-white/20">
+              <div
+                className="h-full bg-[#58CC02] transition-[width] duration-150"
+                style={{ width: `${progressPct}%` }}
               />
             </div>
+            <input
+              type="range"
+              min={0}
+              max={duration || 100}
+              step={0.1}
+              value={currentTime}
+              onChange={handleSeek}
+              aria-label="Seek demo video"
+              className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+            />
           </div>
         </div>
       )}
 
       {/* ============================================================ */}
-      {/* STAGE 2: X PHOTO VIEWER (when X post has image screenshots)  */}
+      {/* MODE 2: CLEAN FULL-BLEED PHOTO (X PHOTO POSTS)               */}
       {/* ============================================================ */}
       {mode === "photo" && hasPhoto && (
-        <div className="relative flex flex-1 flex-col items-center justify-center overflow-hidden bg-[#0A1218] p-2 pt-11">
+        <div className="relative flex h-full w-full items-center justify-center">
           <img
             src={media.photoUrls![0]}
-            alt={`${project.name} X demo`}
+            alt={`${project.name} demo`}
             referrerPolicy="no-referrer"
-            className="max-h-full w-full rounded-xl object-contain"
+            className="relative z-10 h-full w-full object-contain"
           />
-          {media.tweetText && (
-            <p className="mt-2 line-clamp-2 px-2 text-center text-[11.5px] font-semibold text-[#B8CBD5]">
-              {media.tweetText}
-            </p>
-          )}
         </div>
       )}
 
       {/* ============================================================ */}
-      {/* STAGE 3: OFFICIAL LIVE X TWEET IFRAME OR YOUTUBE IFRAME      */}
+      {/* MODE 3: LIVE X / YOUTUBE IFRAME (STRICTLY MOUNTED IF ACTIVE) */}
       {/* ============================================================ */}
       {(mode === "iframe" || isYouTube || srcStage === 2) && (
-        <div className="relative flex flex-1 flex-col overflow-hidden bg-[#0E171D] pt-10">
-          {!iframeLoaded && isNearActive && (
-            <div className="pointer-events-none absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 bg-[#0B141A]/90">
-              <Loader2 className="size-6 animate-spin text-[#1CB0F6]" />
-              <span className="text-[11px] font-extrabold text-[#9EB3BF]">
-                Loading playable {isYouTube ? "YouTube" : "𝕏"} embed...
-              </span>
-            </div>
-          )}
-
-          {isNearActive && media.embedUrl ? (
-            <iframe
-              key={`${media.embedUrl}-${isYouTube && isActive ? "play" : "idle"}`}
-              src={
-                isYouTube
-                  ? `${media.embedUrl}${isActive ? `&autoplay=1&mute=${muted ? 1 : 0}` : ""}`
-                  : media.embedUrl
-              }
-              title={`${project.name} demo embed`}
-              onLoad={() => setIframeLoaded(true)}
-              allow="autoplay; fullscreen; encrypted-media; picture-in-picture"
-              allowFullScreen
-              loading="lazy"
-              className="h-full w-full flex-1 border-0 bg-transparent"
-            />
+        <div className="relative flex h-full w-full flex-col bg-[#0B141A] pb-24 pl-1 pr-14 pt-12 md:px-3 md:pb-24 md:pt-14">
+          {isActive && media.embedUrl ? (
+            <>
+              {!iframeLoaded && (
+                <div className="pointer-events-none absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 bg-[#0B141A]/90">
+                  <Loader2 className="size-6 animate-spin text-[#58CC02]" />
+                  <span className="text-[11px] font-extrabold text-[#9EB3BF]">
+                    Loading {isYouTube ? "YouTube" : "𝕏"} demo...
+                  </span>
+                </div>
+              )}
+              <iframe
+                key={media.embedUrl}
+                src={
+                  isYouTube
+                    ? `${media.embedUrl}&autoplay=1&mute=${muted ? 1 : 0}`
+                    : media.embedUrl
+                }
+                title={`${project.name} demo embed`}
+                onLoad={() => setIframeLoaded(true)}
+                allow="autoplay; fullscreen; encrypted-media; picture-in-picture"
+                allowFullScreen
+                className="h-full w-full flex-1 border-0 bg-transparent"
+              />
+            </>
           ) : (
-            <div className="flex flex-1 flex-col items-center justify-center gap-2 p-4 text-center">
-              {media.posterUrl && (
+            <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 text-center">
+              {media.posterUrl ? (
                 <img
                   src={media.posterUrl}
                   alt={project.name}
                   referrerPolicy="no-referrer"
-                  className="max-h-44 rounded-xl object-cover opacity-80"
+                  className="max-h-56 rounded-2xl object-contain opacity-75"
                 />
+              ) : (
+                <div className="flex size-16 items-center justify-center rounded-full border-2 border-white/15 bg-white/5 text-white/75">
+                  <Play className="ml-1 size-7 fill-current" />
+                </div>
               )}
-              <span className="text-[12px] font-bold text-[#9EB3BF]">
-                Scroll into view to load playable embed
-              </span>
             </div>
           )}
         </div>

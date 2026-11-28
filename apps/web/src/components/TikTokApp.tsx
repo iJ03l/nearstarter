@@ -24,10 +24,13 @@ import {
   fetchFeed,
   fetchProfile,
   fetchTracks,
+  formatShortHexAccount,
+  getOrCreateJudgeIdentity,
   sendEngagement,
   submitHumanVerdict,
 } from "@/lib/api";
 import { BrandLogo, NearstarterMascot } from "./BrandLogo";
+import { BrandProductCard } from "./BrandProductCard";
 import { ProjectReelCard } from "./ProjectReelCard";
 import { CommentsDrawer } from "./CommentsDrawer";
 import { RubricDrawer } from "./RubricDrawer";
@@ -84,11 +87,17 @@ export function TikTokApp({ initialPinSlug = "" }: { initialPinSlug?: string }) 
   const [grandCriteria, setGrandCriteria] = useState<TrackCriterionMeta[]>([]);
   const [profile, setProfile] = useState<UserProfile | null>(null);
 
-  // Optimistic voting, audio & toast feedback
+  // Optimistic voting, audio, visibility & toast feedback
   const [muted, setMuted] = useState<boolean>(true);
+  const [pageVisible, setPageVisible] = useState<boolean>(true);
+  const [localHexId, setLocalHexId] = useState<string>("");
   const [votingMap, setVotingMap] = useState<Record<string, boolean>>({});
   const [xpPop, setXpPop] = useState<{ projectId: string; key: number; label: string } | null>(null);
   const [toast, setToast] = useState<string>("");
+
+  const showBrandCard = activeTab === "fyp" && !pinSlug && selectedTrack === "all";
+  const projectOffset = showBrandCard ? 1 : 0;
+  const totalReels = feed.length + projectOffset;
 
   const trackBySlug = useMemo(() => {
     const m = new Map<string, TrackMeta>();
@@ -103,8 +112,18 @@ export function TikTokApp({ initialPinSlug = "" }: { initialPinSlug?: string }) 
     }, 2400);
   }, []);
 
-  // Load tracks rubric metadata & judge profile once
+  // Pause active video whenever browser tab loses visibility
   useEffect(() => {
+    const onVis = () => setPageVisible(!document.hidden);
+    document.addEventListener("visibilitychange", onVis);
+    return () => document.removeEventListener("visibilitychange", onVis);
+  }, []);
+
+  // Load hex NEAR account, tracks rubric metadata & judge profile once
+  useEffect(() => {
+    const id = getOrCreateJudgeIdentity();
+    setLocalHexId(id.userId);
+
     void fetchTracks()
       .then((res) => {
         setTracks(res.tracks);
@@ -183,10 +202,10 @@ export function TikTokApp({ initialPinSlug = "" }: { initialPinSlug?: string }) 
 
   // Prefetch next batch when within 3 reels of bottom
   useEffect(() => {
-    if ((activeTab === "fyp" || activeTab === "disputed") && feed.length > 0 && activeIndex >= feed.length - 3) {
+    if ((activeTab === "fyp" || activeTab === "disputed") && feed.length > 0 && activeIndex >= totalReels - 3) {
       void loadMoreFeed();
     }
-  }, [activeIndex, feed.length, activeTab, loadMoreFeed]);
+  }, [activeIndex, totalReels, feed.length, activeTab, loadMoreFeed]);
 
   // Flush watch / quick_skip telemetry when leaving active reel
   const flushWatchSignal = useCallback(() => {
@@ -203,29 +222,53 @@ export function TikTokApp({ initialPinSlug = "" }: { initialPinSlug?: string }) 
     });
   }, []);
 
-  // Track active centered card via IntersectionObserver (exact TikTok snap telemetry!)
+  // Bulletproof single-active-reel detection: IntersectionObserver + rAF scroll position sync
   useEffect(() => {
     if (activeTab !== "fyp" && activeTab !== "disputed") return;
     const root = scrollRef.current;
-    if (!root || feed.length === 0) return;
+    if (!root || totalReels === 0 || loadingFeed) return;
 
     const observer = new IntersectionObserver(
       (entries) => {
+        let bestIdx = -1;
+        let bestRatio = 0.55;
         for (const entry of entries) {
-          if (entry.isIntersecting && entry.intersectionRatio >= 0.6) {
+          if (entry.isIntersecting && entry.intersectionRatio >= bestRatio) {
             const idx = Number(entry.target.getAttribute("data-reel-index"));
             if (!Number.isNaN(idx)) {
-              setActiveIndex(idx);
+              bestRatio = entry.intersectionRatio;
+              bestIdx = idx;
             }
           }
         }
+        if (bestIdx >= 0) {
+          setActiveIndex(bestIdx);
+        }
       },
-      { root, threshold: [0.6] },
+      { root, threshold: [0.55, 0.75, 0.9] },
     );
 
-    cardRefs.current.forEach((el) => observer.observe(el));
-    return () => observer.disconnect();
-  }, [feed, activeTab]);
+    root.querySelectorAll("[data-reel-index]").forEach((el) => observer.observe(el));
+
+    let rafId = 0;
+    const onScroll = () => {
+      if (rafId) return;
+      rafId = window.requestAnimationFrame(() => {
+        rafId = 0;
+        const h = root.clientHeight;
+        if (h <= 0) return;
+        const idx = Math.max(0, Math.min(totalReels - 1, Math.round(root.scrollTop / h)));
+        setActiveIndex((prev) => (prev === idx ? prev : idx));
+      });
+    };
+
+    root.addEventListener("scroll", onScroll, { passive: true });
+    return () => {
+      observer.disconnect();
+      root.removeEventListener("scroll", onScroll);
+      if (rafId) window.cancelAnimationFrame(rafId);
+    };
+  }, [loadingFeed, feed.length, projectOffset, totalReels, activeTab]);
 
   // Record impression + start dwell timer whenever activeIndex changes
   useEffect(() => {
@@ -233,8 +276,12 @@ export function TikTokApp({ initialPinSlug = "" }: { initialPinSlug?: string }) 
       flushWatchSignal();
       return;
     }
-    const proj = feed[activeIndex];
-    if (!proj) return;
+    const projectIdx = activeIndex - projectOffset;
+    const proj = projectIdx >= 0 ? feed[projectIdx] : null;
+    if (!proj) {
+      flushWatchSignal();
+      return;
+    }
 
     flushWatchSignal();
     watchStartRef.current = {
@@ -251,7 +298,7 @@ export function TikTokApp({ initialPinSlug = "" }: { initialPinSlug?: string }) 
         trackSlug: proj.primaryTrack,
       });
     }
-  }, [activeIndex, feed, activeTab, flushWatchSignal]);
+  }, [activeIndex, projectOffset, feed, activeTab, flushWatchSignal]);
 
   // Flush dwell time on page unload
   useEffect(() => {
@@ -265,13 +312,13 @@ export function TikTokApp({ initialPinSlug = "" }: { initialPinSlug?: string }) 
 
   const scrollToIndex = useCallback(
     (nextIdx: number) => {
-      const bounded = Math.max(0, Math.min(feed.length - 1, nextIdx));
+      const bounded = Math.max(0, Math.min(totalReels - 1, nextIdx));
       const el = cardRefs.current.get(bounded);
       if (el) {
         el.scrollIntoView({ behavior: "smooth", block: "start" });
       }
     },
-    [feed.length],
+    [totalReels],
   );
 
   // TikTok Desktop Keyboard Shortcuts (↑ / ↓ / J / K / C / R / Esc)
@@ -366,7 +413,7 @@ export function TikTokApp({ initialPinSlug = "" }: { initialPinSlug?: string }) 
       if (navigator.clipboard) {
         void navigator.clipboard.writeText(shareUrl);
       }
-      showToast(`Copied link to ${project.name}!`);
+      showToast(`Link copied — ask X if the AI got ${project.name} Right or Wrong!`);
     },
     [showToast],
   );
@@ -394,7 +441,8 @@ export function TikTokApp({ initialPinSlug = "" }: { initialPinSlug?: string }) 
     );
   }, []);
 
-  const activeProject = feed[activeIndex] ?? null;
+  const activeProjectIdx = activeIndex - projectOffset;
+  const activeProject = activeProjectIdx >= 0 ? feed[activeProjectIdx] ?? null : null;
   const activeTrackMeta = activeProject
     ? trackBySlug.get(activeProject.primaryTrack) ?? FALLBACK_TRACK
     : FALLBACK_TRACK;
@@ -495,7 +543,8 @@ export function TikTokApp({ initialPinSlug = "" }: { initialPinSlug?: string }) 
               </span>
             </div>
             <p className="mt-1.5 truncate text-[12px] font-bold text-[#9EB3BF]">
-              {profile?.handle || "judge.near"} · {profile?.votesCount ?? 0} rated
+              {profile?.handle || formatShortHexAccount(localHexId || "000000000000")} ·{" "}
+              {profile?.votesCount ?? 0} rated
             </p>
           </button>
           <p className="mt-2.5 text-center text-[10.5px] font-bold text-[#6F8795]">
@@ -508,31 +557,31 @@ export function TikTokApp({ initialPinSlug = "" }: { initialPinSlug?: string }) 
       {/* CENTER STAGE: FLOATING TIKTOK TOP TABS + SNAP FEED OR LEADING VIEW    */}
       {/* ===================================================================== */}
       <main className="relative flex min-w-0 flex-1 flex-col overflow-hidden">
-        {/* FLOATING TOP HEADER: Exact TikTok Top Switcher ("Leading" | "AI Judge FYP") */}
-        <header className="pointer-events-none absolute inset-x-0 top-0 z-30 flex items-center justify-between px-3.5 pt-2.5 md:justify-center md:pt-3">
-          {/* Mobile Left: Track filter shortcut */}
+        {/* FLOATING TOP HEADER: Ultra-clean TikTok Top Switcher ("Leading" | "FYP") */}
+        <header className="pointer-events-none absolute inset-x-0 top-0 z-30 flex items-center justify-between px-3 pt-2 md:justify-center md:pt-3">
+          {/* Mobile Left: Compact Track filter shortcut icon */}
           <button
             type="button"
             onClick={() => setActiveTab("tracks")}
-            className="pointer-events-auto flex h-9 items-center gap-1 rounded-full border border-white/15 bg-[#0E171D]/75 px-3 text-[11px] font-extrabold text-white backdrop-blur-md md:hidden"
+            aria-label="Filter NEAR Tracks"
+            className="pointer-events-auto flex size-8 items-center justify-center rounded-full border border-white/15 bg-black/45 text-white backdrop-blur-md md:hidden"
           >
-            <Compass className="size-3.5 text-[#58CC02]" />
-            <span className="max-w-[74px] truncate">
-              {selectedTrack === "all"
-                ? "Tracks"
-                : trackBySlug.get(selectedTrack)?.emoji || "Track"}
-            </span>
+            {selectedTrack === "all" ? (
+              <Compass className="size-4 text-[#58CC02]" strokeWidth={2.5} />
+            ) : (
+              <span className="text-[13px]">{trackBySlug.get(selectedTrack)?.emoji || "🎯"}</span>
+            )}
           </button>
 
           {/* Center TikTok Top Tab Switcher: Leading | AI Judge FYP */}
-          <div className="pointer-events-auto inline-flex items-center gap-1 rounded-full border-2 border-[#2A3E49] bg-[#0E171D]/85 p-1 shadow-xl backdrop-blur-xl">
+          <div className="pointer-events-auto inline-flex items-center gap-0.5 rounded-full border border-white/15 bg-black/50 p-0.5 shadow-xl backdrop-blur-md sm:gap-1 sm:border-2 sm:border-[#2A3E49] sm:bg-[#0E171D]/85 sm:p-1">
             <button
               type="button"
               onClick={() => setActiveTab("leading")}
-              className={`rounded-full px-3.5 py-1.5 font-display text-[13.5px] font-bold transition ${
+              className={`rounded-full px-2.5 py-1 font-display text-[12.5px] font-bold transition sm:px-3.5 sm:py-1.5 sm:text-[13.5px] ${
                 activeTab === "leading"
                   ? "bg-[#FFC800] text-[#291E00] shadow"
-                  : "text-[#9EB3BF] hover:text-white"
+                  : "text-[#D0E0E9] hover:text-white"
               }`}
             >
               🏆 Leading
@@ -543,19 +592,20 @@ export function TikTokApp({ initialPinSlug = "" }: { initialPinSlug?: string }) 
                 setPinSlug("");
                 setActiveTab("fyp");
               }}
-              className={`rounded-full px-3.5 py-1.5 font-display text-[13.5px] font-bold transition ${
+              className={`rounded-full px-2.5 py-1 font-display text-[12.5px] font-bold transition sm:px-3.5 sm:py-1.5 sm:text-[13.5px] ${
                 activeTab === "fyp"
                   ? "bg-[#58CC02] text-[#0B1C04] shadow"
-                  : "text-[#9EB3BF] hover:text-white"
+                  : "text-[#D0E0E9] hover:text-white"
               }`}
             >
-              ✨ AI Judge FYP
+              <span className="sm:hidden">✨ FYP</span>
+              <span className="hidden sm:inline">✨ AI Judge FYP</span>
             </button>
             {selectedTrack !== "all" && isFeedView && (
               <button
                 type="button"
                 onClick={() => setSelectedTrack("all")}
-                className="inline-flex items-center gap-1 rounded-full bg-[#1CB0F6]/20 px-2.5 py-1 text-[11px] font-extrabold text-[#7AD9FF] hover:bg-[#1CB0F6]/35"
+                className="inline-flex items-center gap-1 rounded-full bg-[#1CB0F6]/20 px-2 py-1 text-[10.5px] font-extrabold text-[#7AD9FF] hover:bg-[#1CB0F6]/35"
                 title="Clear track filter"
               >
                 <span>{trackBySlug.get(selectedTrack)?.emoji}</span>
@@ -564,14 +614,14 @@ export function TikTokApp({ initialPinSlug = "" }: { initialPinSlug?: string }) 
             )}
           </div>
 
-          {/* Mobile Right: Search button */}
+          {/* Mobile Right: Compact Search button */}
           <button
             type="button"
             onClick={() => setSearchOpen(true)}
             aria-label="Search projects"
-            className="pointer-events-auto flex size-9 items-center justify-center rounded-full border border-white/15 bg-[#0E171D]/75 text-white backdrop-blur-md md:hidden"
+            className="pointer-events-auto flex size-8 items-center justify-center rounded-full border border-white/15 bg-black/45 text-white backdrop-blur-md md:hidden"
           >
-            <Search className="size-4 text-[#58CC02]" strokeWidth={2.8} />
+            <Search className="size-4 text-[#58CC02]" strokeWidth={2.6} />
           </button>
         </header>
 
@@ -635,23 +685,44 @@ export function TikTokApp({ initialPinSlug = "" }: { initialPinSlug?: string }) 
                   ref={scrollRef}
                   className="no-scrollbar h-full w-full snap-y snap-mandatory overflow-y-scroll scroll-smooth"
                 >
+                  {showBrandCard && (
+                    <div
+                      key="brand-product-card"
+                      data-reel-index={0}
+                      ref={(el) => {
+                        if (el) cardRefs.current.set(0, el);
+                        else cardRefs.current.delete(0);
+                      }}
+                      className="flex h-full w-full shrink-0 snap-start snap-always items-center justify-center md:px-4 md:py-3.5"
+                    >
+                      <BrandProductCard
+                        totalProjects={totalProjects}
+                        profile={profile}
+                        onProfileUpdated={setProfile}
+                        onStartWatching={() => scrollToIndex(1)}
+                        onOpenLeading={() => setActiveTab("leading")}
+                      />
+                    </div>
+                  )}
+
                   {feed.map((project, index) => {
+                    const reelIdx = index + projectOffset;
                     const tr = trackBySlug.get(project.primaryTrack) ?? FALLBACK_TRACK;
                     return (
                       <div
                         key={project.id}
-                        data-reel-index={index}
+                        data-reel-index={reelIdx}
                         ref={(el) => {
-                          if (el) cardRefs.current.set(index, el);
-                          else cardRefs.current.delete(index);
+                          if (el) cardRefs.current.set(reelIdx, el);
+                          else cardRefs.current.delete(reelIdx);
                         }}
                         className="flex h-full w-full shrink-0 snap-start snap-always items-center justify-center md:px-4 md:py-3.5"
                       >
                         <ProjectReelCard
                           project={project}
                           track={tr}
-                          isActive={index === activeIndex}
-                          isNearActive={Math.abs(index - activeIndex) <= 1}
+                          isActive={reelIdx === activeIndex && pageVisible}
+                          isNearActive={Math.abs(reelIdx - activeIndex) <= 1}
                           muted={muted}
                           onToggleMute={() => setMuted((m) => !m)}
                           voting={Boolean(votingMap[project.id])}
@@ -683,22 +754,22 @@ export function TikTokApp({ initialPinSlug = "" }: { initialPinSlug?: string }) 
                     type="button"
                     disabled={activeIndex <= 0}
                     onClick={() => scrollToIndex(activeIndex - 1)}
-                    aria-label="Previous project"
+                    aria-label="Previous reel"
                     className="pointer-events-auto flex size-11 items-center justify-center rounded-full border-2 border-b-4 border-[#2A3E49] bg-[#131F24]/90 text-white shadow-lg transition hover:border-[#58CC02] hover:text-[#58CC02] active:translate-y-[2px] disabled:opacity-30"
                   >
                     <ChevronUp className="size-6" strokeWidth={2.8} />
                   </button>
                   <button
                     type="button"
-                    disabled={activeIndex >= feed.length - 1}
+                    disabled={activeIndex >= totalReels - 1}
                     onClick={() => scrollToIndex(activeIndex + 1)}
-                    aria-label="Next project"
+                    aria-label="Next reel"
                     className="pointer-events-auto flex size-11 items-center justify-center rounded-full border-2 border-b-4 border-[#2A3E49] bg-[#131F24]/90 text-white shadow-lg transition hover:border-[#58CC02] hover:text-[#58CC02] active:translate-y-[2px] disabled:opacity-30"
                   >
                     <ChevronDown className="size-6" strokeWidth={2.8} />
                   </button>
                   <span className="text-center text-[10px] font-extrabold tabular-nums text-[#6F8795]">
-                    {activeIndex + 1}/{feed.length}
+                    {activeIndex + 1}/{totalReels}
                   </span>
                 </div>
               </>
@@ -792,6 +863,8 @@ export function TikTokApp({ initialPinSlug = "" }: { initialPinSlug?: string }) 
           onClick={() => {
             if (!isFeedView) {
               setActiveTab("fyp");
+            } else if (!activeProject && totalReels > 1) {
+              scrollToIndex(1);
             } else {
               setDrawer((d) => (d === "rubric" ? "none" : "rubric"));
             }
