@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/iJ03l/nearstarter/services/api/internal/httpcli"
 )
 
 const (
@@ -78,21 +80,11 @@ type ListPageResult struct {
 
 // Client fetches NEAR Hackathon projects and details from loops.house.
 type Client struct {
-	httpClient *http.Client
-	baseURL    string
+	baseURL string
 }
 
 func NewClient() *Client {
-	transport := &http.Transport{
-		MaxIdleConns:        100,
-		MaxIdleConnsPerHost: 64,
-		IdleConnTimeout:     60 * time.Second,
-	}
 	return &Client{
-		httpClient: &http.Client{
-			Transport: transport,
-			Timeout:   defaultTimeout,
-		},
 		baseURL: BaseURL,
 	}
 }
@@ -207,7 +199,7 @@ func (c *Client) fetchHTML(ctx context.Context, targetURL string) (string, error
 		req.Header.Set("User-Agent", "NearstarterBot/1.0 (+https://github.com/iJ03l/nearstarter)")
 		req.Header.Set("Accept", "text/html,application/xhtml+xml")
 
-		resp, err := c.httpClient.Do(req)
+		resp, err := httpcli.Do(req)
 		if err != nil {
 			lastErr = err
 			continue

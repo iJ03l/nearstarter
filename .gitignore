@@ -11,8 +11,9 @@ out/
 .wrangler/
 .cloudflare/
 
-# Local SQLite databases & logs
+# Local SQLite databases, Go binaries & Wasm build output
 services/api/bin/
+services/api/build/
 services/api/data/*.db
 services/api/data/*.db-wal
 services/api/data/*.db-shm

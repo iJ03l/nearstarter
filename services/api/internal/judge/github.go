@@ -11,19 +11,18 @@ import (
 	"strings"
 	"time"
 
+	"github.com/iJ03l/nearstarter/services/api/internal/httpcli"
 	"github.com/iJ03l/nearstarter/services/api/internal/rubric"
 	"github.com/iJ03l/nearstarter/services/api/internal/store"
 )
 
 type GitHubInspector struct {
-	httpClient *http.Client
-	token      string
+	token string
 }
 
 func NewGitHubInspector() *GitHubInspector {
 	return &GitHubInspector{
-		httpClient: &http.Client{Timeout: 8 * time.Second},
-		token:      os.Getenv("GITHUB_TOKEN"),
+		token: os.Getenv("GITHUB_TOKEN"),
 	}
 }
 
@@ -222,7 +221,7 @@ func (g *GitHubInspector) get(ctx context.Context, targetURL string) ([]byte, in
 			req.Header.Set("Authorization", "Bearer "+g.token)
 		}
 	}
-	resp, err := g.httpClient.Do(req)
+	resp, err := httpcli.Do(req)
 	if err != nil {
 		return nil, 0, err
 	}

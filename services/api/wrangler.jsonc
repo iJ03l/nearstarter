@@ -1,9 +1,14 @@
 {
   "$schema": "worker/node_modules/wrangler/config-schema.json",
   "name": "nearstarter-api",
-  "main": "worker/src/index.ts",
+  "main": "./build/worker.mjs",
   "compatibility_date": "2026-11-28",
-  "compatibility_flags": ["nodejs_compat"],
+  "routes": [
+    {
+      "pattern": "api.nearstarter.online",
+      "custom_domain": true
+    }
+  ],
   "observability": {
     "enabled": true,
     "head_sampling_rate": 1,
@@ -12,52 +17,27 @@
       "head_sampling_rate": 0.2
     }
   },
-  // Cloudflare Containers hosting the Go backend binary on port 8080
-  "containers": [
-    {
-      "class_name": "NearstarterApiContainer",
-      "scheduling_policy": "durable_object",
-      "images": {
-        "base": {
-          "dockerfile": "./Dockerfile",
-          "build_context": "../.."
-        }
-      }
-    }
-  ],
-  "durable_objects": {
-    "bindings": [
-      {
-        "name": "API_CONTAINER",
-        "class_name": "NearstarterApiContainer"
-      }
-    ]
-  },
-  "exports": {
-    "NearstarterApiContainer": {
-      "type": "durable-object",
-      "storage": "sqlite"
-    }
-  },
-  // Cloudflare D1 relational database for projects, cached AI judgements, human verdicts & TikTok comments
+  // 100% Cloudflare Free Plan architecture:
+  // Pure-Go backend compiled to WebAssembly (2.3 MiB gzip, < 3 MiB Free limit),
+  // zero Containers and zero paid Durable Objects!
   "d1_databases": [
     {
       "binding": "DB",
       "database_name": "nearstarter-db",
+      "database_id": "d5a036f3-f5ca-4ec5-bfe2-c55c27ed959c",
       "migrations_dir": "../../infra/d1/migrations"
     }
   ],
-  // Cloudflare KV global edge cache for 1-AI-Judge verdicts (cached for everyone)
   "kv_namespaces": [
     {
-      "binding": "AI_JUDGE_CACHE"
+      "binding": "AI_JUDGE_CACHE",
+      "id": "a1ec7b514b524c3b8d0dd067345eb683"
     }
   ],
-  // Cloudflare Workers AI binding for running the Loops.house AI Judge on Cloudflare GPUs
   "ai": {
     "binding": "AI"
   },
   "vars": {
-    "WORKERS_AI_MODEL": "@cf/google/gemma-4-26b-a4b-it"
+    "WORKERS_AI_MODEL": "@cf/meta/llama-3.1-8b-instruct-fast"
   }
 }

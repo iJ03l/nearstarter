@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/iJ03l/nearstarter/services/api/internal/httpcli"
 	"github.com/iJ03l/nearstarter/services/api/internal/store"
 )
 
@@ -26,9 +27,9 @@ var (
 )
 
 var allowedStreamHosts = map[string]bool{
-	"video.twimg.com":             true,
-	"pbs.twimg.com":               true,
-	"raw.githubusercontent.com":   true,
+	"video.twimg.com":               true,
+	"pbs.twimg.com":                 true,
+	"raw.githubusercontent.com":     true,
 	"objects.githubusercontent.com": true,
 }
 
@@ -40,9 +41,7 @@ type inflightCall struct {
 // Resolver extracts playable X/Twitter MP4 streams, poster thumbnails, and official X/YouTube
 // iframe embed URLs for every NEAR Hackathon project, caching each resolution once globally.
 type Resolver struct {
-	store    store.Store
-	client   *http.Client
-	streamCl *http.Client
+	store store.Store
 
 	mu       sync.RWMutex
 	memCache map[string]*store.ProjectMedia
@@ -53,13 +52,7 @@ type Resolver struct {
 
 func NewResolver(st store.Store) *Resolver {
 	return &Resolver{
-		store: st,
-		client: &http.Client{
-			Timeout: 5 * time.Second,
-		},
-		streamCl: &http.Client{
-			Timeout: 60 * time.Second,
-		},
+		store:    st,
 		memCache: make(map[string]*store.ProjectMedia),
 		inflight: make(map[string]*inflightCall),
 	}
@@ -283,7 +276,7 @@ func (r *Resolver) fetchSyndication(ctx context.Context, base *store.ProjectMedi
 	req.Header.Set("User-Agent", "Mozilla/5.0 (compatible; Nearstarter/1.0)")
 	req.Header.Set("Accept", "application/json")
 
-	resp, err := r.client.Do(req)
+	resp, err := httpcli.Do(req)
 	if err != nil {
 		return nil, false
 	}
@@ -400,7 +393,7 @@ func (r *Resolver) fetchFxTwitter(ctx context.Context, base *store.ProjectMedia)
 	}
 	req.Header.Set("User-Agent", "nearstarter/1.0")
 
-	resp, err := r.client.Do(req)
+	resp, err := httpcli.Do(req)
 	if err != nil {
 		return nil, false
 	}
@@ -498,7 +491,7 @@ func (r *Resolver) fetchVxTwitter(ctx context.Context, base *store.ProjectMedia)
 	}
 	req.Header.Set("User-Agent", "nearstarter/1.0")
 
-	resp, err := r.client.Do(req)
+	resp, err := httpcli.Do(req)
 	if err != nil {
 		return nil, false
 	}
@@ -623,7 +616,7 @@ func (r *Resolver) HandleStreamProxy(w http.ResponseWriter, req *http.Request) {
 		upReq.Header.Set("If-Range", ifRng)
 	}
 
-	resp, err := r.streamCl.Do(upReq)
+	resp, err := httpcli.Do(upReq)
 	if err != nil {
 		http.Error(w, "upstream media fetch failed", http.StatusBadGateway)
 		return

@@ -12,21 +12,23 @@
       "head_sampling_rate": 0.2
     }
   },
-  "vars": {
-    "API_BASE_URL": "http://127.0.0.1:8080"
-  },
-  "env": {
-    "production": {
-      "name": "nearstarter-web",
-      "services": [
-        {
-          "binding": "API",
-          "service": "nearstarter-api"
-        }
-      ],
-      "vars": {
-        "API_BASE_URL": "https://nearstarter-api.workers.dev"
-      }
+  "routes": [
+    {
+      "pattern": "nearstarter.online",
+      "custom_domain": true
+    },
+    {
+      "pattern": "www.nearstarter.online",
+      "custom_domain": true
     }
+  ],
+  "services": [
+    {
+      "binding": "API",
+      "service": "nearstarter-api"
+    }
+  ],
+  "vars": {
+    "API_BASE_URL": "https://api.nearstarter.online"
   }
 }

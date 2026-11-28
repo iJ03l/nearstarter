@@ -9,10 +9,10 @@
 | Layer | Technology | Role |
 |---|---|---|
 | **Frontend** | Next.js 16 App Router on **vinext** (`@cloudflare/vite-plugin`) | Exact TikTok desktop/tablet/mobile UI structure (snap-scroll vertical FYP, right action rail, docked/sheet comments, Leading tab) with Fredoka + Nunito rounded typography & original geometric mascot (**Pip**) |
-| **Backend API** | **Go 1.26** (`net/http`, pure-Go SQLite / Cloudflare D1 adapter) deployed on **Cloudflare Containers** | Loops.house sync engine, single-flight 1-AI-Judge evaluator, TikTok FYP recommendation ranker, human verdict consensus, threaded TikTok comments, Leading leaderboard |
-| **Database** | **Cloudflare D1** (SQLite dialect, `infra/d1/migrations/0001_init.sql`) | Stores all 2,465 enriched NEAR Hackathon projects, 1 immutable cached AI verdict per project, human Correct/Incorrect ratings, comments & likes, engagement events, judge streaks/XP |
-| **Global Edge Cache** | **Cloudflare KV** (`AI_JUDGE_CACHE`) | Caches the 1 canonical AI Judge verdict (`judge:<slug>`) globally so everyone sees the exact same verdict instantly |
-| **AI Inference** | **Cloudflare Workers AI** (`@cf/google/gemma-4-26b-a4b-it`) + GitHub code-evidence analyzer | Evaluates repos against the exact verbatim **Loops.house NEAR Hackathon criteria** |
+| **Backend API** | **Go** (`net/http`, `database/sql` native Cloudflare D1 driver via `syumai/workers-go`) compiled to **Cloudflare Workers WebAssembly** (`2.3 MiB` gzip, Free Plan compatible!) | Loops.house sync engine, single-flight 1-AI-Judge evaluator, playable X video/iframe resolver + Range stream fallback, TikTok FYP recommendation ranker, human verdict consensus, threaded TikTok comments, Leading leaderboard |
+| **Database** | **Cloudflare D1** (Free Tier, `infra/d1/migrations/0001_init.sql`) | Stores all 2,465 enriched NEAR Hackathon projects, 1 immutable cached AI verdict per project, cached X video/embed metadata, human Correct/Incorrect ratings, comments & likes, engagement events, judge streaks/XP |
+| **Global Edge Cache** | **Cloudflare KV** (`AI_JUDGE_CACHE`, Free Tier) | Caches the 1 canonical AI Judge verdict (`judge:<slug>`) globally so everyone sees the exact same verdict instantly |
+| **AI Inference** | **Cloudflare Workers AI** (`@cf/meta/llama-3.1-8b-instruct-fast`, Free daily neurons) + GitHub code-evidence analyzer | Evaluates repos against the exact verbatim **Loops.house NEAR Hackathon criteria** |
 
 ---
 
@@ -37,16 +37,18 @@ Directly mirrored from [`loops.house/near-hackathon`](https://www.loops.house/ne
 1. **All 2,465 NEAR Hackathon Projects Pulled from `loops.house`**
    - Pre-synced into [`data/near-projects.json`](data/near-projects.json) (2,465 / 2,465 enriched with descriptions, public GitHub repos, X/demo links, and builders).
    - Re-sync anytime via `cd services/api && go run ./cmd/sync-loops -workers 32 -out ../../data/near-projects.json` or `POST /api/admin/sync`.
-2. **1 AI Judge — Cached Permanently for Everyone**
+2. **Playable X Demo Videos + Live X / YouTube Iframes**
+   - 2,400+ submissions link to X demo videos — resolved once & cached globally in D1 (`project_media`), playable natively like real TikTok videos (snap autoplay, tap pause/play, scrub timeline, Fit/Fill, global Mute/Unmute, automatic Range stream proxy fallback) **with a 1-tap `Video | 𝕏 Embed` toggle** to flip into the live embedded X Tweet iframe anytime.
+3. **1 AI Judge — Cached Permanently for Everyone**
    - Strictly single-flight deduplicated in Go + `PRIMARY KEY (project_id)` in D1/SQLite + L1 memory + L2 Cloudflare KV cache.
    - Humans inspect the full evidence breakdown and vote **✓ AI Right** or **✗ AI Wrong** (+15 XP).
-3. **TikTok FYP Algorithm (`services/api/internal/fyp/ranker.go`)**
+4. **TikTok FYP Algorithm (`services/api/internal/fyp/ranker.go`)**
    - Tracks `impression`, `watch` (`watch_ms`), `quick_skip` (`< 1.5s`), `deep_inspect`, `open_repo`, `open_demo`, `verdict_correct`, `verdict_incorrect`, `comment`, and `share`.
    - Combines exponential-decay **track affinity vector** (70% exploitation), **human-vs-AI controversy heat**, **UCB1 cold-start exploration** (20%), and **same-track diversity guard** (10%).
-4. **Leading Tab Beside AI Judge FYP**
+5. **Leading Tab Beside AI Judge FYP**
    - Switch instantly between **🏆 Leading** and **✨ AI Judge FYP** in the floating TikTok top bar (or left sidebar / bottom mobile bar).
    - Top-3 Crown Podium + filter by all 13 tracks + sort by `Leading` (composite), `Top AI Score`, `Human Verified`, `Most Disputed`, or `Most Discussed`.
-5. **TikTok-Style Comments & Replies**
+6. **TikTok-Style Comments & Replies**
    - Docked right panel on desktop, slide-up sheet on mobile, Top/Newest sort, nested replies, heart likes, and live voter stance pills (`✓ AI Right` / `✗ Disputed AI`).
 
 ---
@@ -60,12 +62,6 @@ go run ./cmd/server
 ```
 On first boot it migrates SQLite using `infra/d1/migrations/0001_init.sql`, seeds all **2,465** projects from `data/near-projects.json`, and pre-warms cached 1-AI-Judge verdicts.
 
-Optional AI inference environment variables:
-- `CF_ACCOUNT_ID`, `CF_API_TOKEN`, `WORKERS_AI_MODEL` (uses Cloudflare Workers AI directly)
-- Or `LLM_API_URL`, `LLM_API_KEY`, `LLM_MODEL` (OpenAI-compatible / NEAR AI Cloud `https://cloud-api.near.ai/v1/chat/completions`)
-- `GITHUB_TOKEN` (optional, raises GitHub repo inspection rate limit from 60/hr to 5,000/hr)
-- Without keys, the backend runs its zero-config evidence-grounded Loops.house code rubric analyzer automatically.
-
 ### 2. Start the Next.js (`vinext`) Frontend (`:3000`)
 Requires Node.js `>= 22.0.0`:
 ```bash
@@ -77,26 +73,25 @@ Open `http://localhost:3000`.
 
 ---
 
-## Deploy All to Cloudflare
+## Deploy All to Cloudflare Free Plan (`nearstarter.online`)
 
-1. **Create D1 Database & KV Namespace:**
+1. **Seed all 2,465 projects & apply schema to Cloudflare D1:**
    ```bash
-   wrangler d1 create nearstarter-db
-   wrangler d1 migrations apply nearstarter-db --remote -c services/api/wrangler.jsonc
-   wrangler kv namespace create AI_JUDGE_CACHE
-   ```
-   Paste the returned `database_id` and KV `id` into `services/api/wrangler.jsonc`.
-
-2. **Deploy the Go Backend (Cloudflare Containers + D1 + KV + Workers AI):**
-   ```bash
-   cd services/api/worker
-   npm install
-   npm run deploy
+   cd services/api
+   go run ./cmd/seed-d1 -account <CF_ACCOUNT_ID> -db <D1_DATABASE_ID>
    ```
 
-3. **Deploy the Next.js (`vinext`) Frontend to Cloudflare Workers:**
+2. **Compile Go Backend to Cloudflare Workers WebAssembly & Deploy (Free Plan):**
+   ```bash
+   cd services/api
+   go run github.com/syumai/workers-go/cmd/workers-assets-gen -mode=go
+   GOOS=js GOARCH=wasm go build -ldflags="-s -w" -trimpath -o ./build/app.wasm ./cmd/worker
+   npx wrangler deploy -c ./wrangler.jsonc
+   ```
+
+3. **Build & Deploy the Next.js (`vinext`) Frontend to `nearstarter.online` (Free Plan):**
    ```bash
    cd apps/web
    npm run build
-   npx wrangler deploy --env production
+   npx wrangler deploy
    ```

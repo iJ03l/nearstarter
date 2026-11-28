@@ -15,21 +15,21 @@ import (
 	"sync"
 	"time"
 
+	"github.com/iJ03l/nearstarter/services/api/internal/httpcli"
 	"github.com/iJ03l/nearstarter/services/api/internal/rubric"
 	"github.com/iJ03l/nearstarter/services/api/internal/store"
 )
 
 const (
-	CanonicalJudgeID       = "nearstarter-ai-judge-v1"
-	DefaultWorkersAIModel  = "@cf/google/gemma-4-26b-a4b-it"
+	CanonicalJudgeID      = "nearstarter-ai-judge-v1"
+	DefaultWorkersAIModel = "@cf/google/gemma-4-26b-a4b-it"
 )
 
 // Engine runs the single canonical AI Judge for NEAR Hackathon projects using Loops.house criteria,
 // deduplicated via single-flight locks and permanently cached in memory + KV + D1/SQLite for everyone.
 type Engine struct {
-	store      store.Store
-	gh         *GitHubInspector
-	httpClient *http.Client
+	store store.Store
+	gh    *GitHubInspector
 
 	// Cloudflare Workers AI / KV config (optional; auto-used when set)
 	cfAccountID    string
@@ -42,6 +42,11 @@ type Engine struct {
 	llmAPIURL string
 	llmAPIKey string
 	llmModel  string
+
+	// Optional native Cloudflare Workers bindings (when compiled to Wasm via syumai/workers-go)
+	nativeAI      func(ctx context.Context, model, systemPrompt, userPrompt string) (string, error)
+	nativeKVRead  func(ctx context.Context, key string) (string, bool)
+	nativeKVWrite func(ctx context.Context, key, val string)
 
 	// L1 in-memory cache (1 judge cached for everyone)
 	mu    sync.RWMutex
@@ -66,7 +71,6 @@ func NewEngine(st store.Store) *Engine {
 	return &Engine{
 		store:          st,
 		gh:             NewGitHubInspector(),
-		httpClient:     &http.Client{Timeout: 35 * time.Second},
 		cfAccountID:    os.Getenv("CF_ACCOUNT_ID"),
 		cfAPIToken:     os.Getenv("CF_API_TOKEN"),
 		cfKVNamespace:  os.Getenv("CF_KV_NAMESPACE_ID"),
@@ -78,6 +82,21 @@ func NewEngine(st store.Store) *Engine {
 		cache:          make(map[string]*store.AIJudgement),
 		flights:        make(map[string]*flightCall),
 	}
+}
+
+func (e *Engine) SetWorkersAIModel(model string) {
+	if strings.TrimSpace(model) != "" {
+		e.workersAIModel = strings.TrimSpace(model)
+	}
+}
+
+func (e *Engine) SetNativeAI(fn func(ctx context.Context, model, systemPrompt, userPrompt string) (string, error)) {
+	e.nativeAI = fn
+}
+
+func (e *Engine) SetNativeKV(read func(ctx context.Context, key string) (string, bool), write func(ctx context.Context, key, val string)) {
+	e.nativeKVRead = read
+	e.nativeKVWrite = write
 }
 
 // EvaluateOrCached returns the single canonical AI Judge verdict for a project.
@@ -203,6 +222,15 @@ func (e *Engine) tryLLMJudge(ctx context.Context, p *store.Project, track rubric
 	var err error
 
 	switch {
+	case e.nativeAI != nil:
+		rawContent, err = e.nativeAI(
+			ctx,
+			e.workersAIModel,
+			"You are the single canonical AI Judge for the NEAR Hackathon on loops.house. Output ONLY valid JSON matching the exact schema requested.",
+			prompt,
+		)
+		modelName = e.workersAIModel
+		engineMode = "workers-ai"
 	case e.edgeBridgeURL != "":
 		rawContent, err = e.callEdgeBridgeAI(ctx, prompt)
 		modelName = e.workersAIModel
@@ -304,7 +332,7 @@ func (e *Engine) callEdgeBridgeAI(ctx context.Context, prompt string) (string, e
 		return "", err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	resp, err := e.httpClient.Do(req)
+	resp, err := httpcli.Do(req)
 	if err != nil {
 		return "", err
 	}
@@ -340,7 +368,7 @@ func (e *Engine) callCloudflareWorkersAI(ctx context.Context, prompt string) (st
 	req.Header.Set("Authorization", "Bearer "+e.cfAPIToken)
 	req.Header.Set("Content-Type", "application/json")
 
-	resp, err := e.httpClient.Do(req)
+	resp, err := httpcli.Do(req)
 	if err != nil {
 		return "", err
 	}
@@ -389,7 +417,7 @@ func (e *Engine) callOpenAICompatible(ctx context.Context, prompt string) (strin
 	req.Header.Set("Authorization", "Bearer "+e.llmAPIKey)
 	req.Header.Set("Content-Type", "application/json")
 
-	resp, err := e.httpClient.Do(req)
+	resp, err := httpcli.Do(req)
 	if err != nil {
 		return "", err
 	}
@@ -719,12 +747,21 @@ func (e *Engine) deterministicRubricJudge(p *store.Project, track rubric.Track, 
 }
 
 func (e *Engine) readKV(ctx context.Context, slug string) *store.AIJudgement {
+	if e.nativeKVRead != nil {
+		if raw, ok := e.nativeKVRead(ctx, "judge:"+slug); ok && raw != "" {
+			var j store.AIJudgement
+			if json.Unmarshal([]byte(raw), &j) == nil && j.ProjectID != "" {
+				return &j
+			}
+		}
+		return nil
+	}
 	if e.edgeBridgeURL != "" {
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, e.edgeBridgeURL+"/_internal/kv/judge:"+slug, nil)
 		if err != nil {
 			return nil
 		}
-		resp, err := e.httpClient.Do(req)
+		resp, err := httpcli.Do(req)
 		if err != nil || resp.StatusCode != http.StatusOK {
 			if resp != nil {
 				resp.Body.Close()
@@ -747,7 +784,7 @@ func (e *Engine) readKV(ctx context.Context, slug string) *store.AIJudgement {
 		return nil
 	}
 	req.Header.Set("Authorization", "Bearer "+e.cfAPIToken)
-	resp, err := e.httpClient.Do(req)
+	resp, err := httpcli.Do(req)
 	if err != nil || resp.StatusCode != http.StatusOK {
 		if resp != nil {
 			resp.Body.Close()
@@ -767,11 +804,15 @@ func (e *Engine) writeKV(ctx context.Context, slug string, j *store.AIJudgement)
 	if err != nil {
 		return
 	}
+	if e.nativeKVWrite != nil {
+		e.nativeKVWrite(ctx, "judge:"+slug, string(b))
+		return
+	}
 	if e.edgeBridgeURL != "" {
 		req, err := http.NewRequestWithContext(ctx, http.MethodPut, e.edgeBridgeURL+"/_internal/kv/judge:"+slug, bytes.NewReader(b))
 		if err == nil {
 			req.Header.Set("Content-Type", "application/json")
-			if resp, err := e.httpClient.Do(req); err == nil {
+			if resp, err := httpcli.Do(req); err == nil {
 				resp.Body.Close()
 			}
 		}
@@ -787,7 +828,7 @@ func (e *Engine) writeKV(ctx context.Context, slug string, j *store.AIJudgement)
 	}
 	req.Header.Set("Authorization", "Bearer "+e.cfAPIToken)
 	req.Header.Set("Content-Type", "application/json")
-	if resp, err := e.httpClient.Do(req); err == nil {
+	if resp, err := httpcli.Do(req); err == nil {
 		resp.Body.Close()
 	}
 }

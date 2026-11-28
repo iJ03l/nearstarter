@@ -9,19 +9,16 @@ import (
 	"errors"
 	"fmt"
 	"math"
-	"os"
-	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/iJ03l/nearstarter/services/api/internal/loops"
 	"github.com/iJ03l/nearstarter/services/api/internal/rubric"
-	_ "modernc.org/sqlite"
 )
 
 var ErrNotFound = errors.New("not found")
 
-// Store defines the persistence contract implemented by SQLite (local/container) and Cloudflare D1.
+// Store defines the persistence contract implemented by SQLite (local) and native Cloudflare D1 (Workers Wasm).
 type Store interface {
 	Close() error
 	Migrate(ctx context.Context, schemaSQL string) error
@@ -48,28 +45,10 @@ type Store interface {
 	GetUserActivity(ctx context.Context, userID string, limit int) ([]Project, error)
 }
 
-// SQLiteStore implements Store using pure-Go SQLite (100% compatible with Cloudflare D1 SQLite dialect).
+// SQLiteStore implements Store using database/sql backed by either pure-Go SQLite locally or native Cloudflare D1 in Workers.
 type SQLiteStore struct {
-	db *sql.DB
-}
-
-func NewSQLiteStore(dbPath string) (*SQLiteStore, error) {
-	if dbPath != ":memory:" {
-		if err := os.MkdirAll(filepath.Dir(dbPath), 0o755); err != nil {
-			return nil, err
-		}
-	}
-	dsn := dbPath
-	if !strings.Contains(dsn, "?") && dbPath != ":memory:" {
-		dsn += "?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=foreign_keys(ON)"
-	}
-	db, err := sql.Open("sqlite", dsn)
-	if err != nil {
-		return nil, err
-	}
-	db.SetMaxOpenConns(1) // SQLite single-writer safety
-	db.SetMaxIdleConns(1)
-	return &SQLiteStore{db: db}, nil
+	db    *sql.DB
+	useTx bool
 }
 
 func (s *SQLiteStore) Close() error {
@@ -88,13 +67,7 @@ func (s *SQLiteStore) CountProjects(ctx context.Context) (int, error) {
 }
 
 func (s *SQLiteStore) BulkUpsertProjects(ctx context.Context, projects []loops.ProjectDetail) (int, error) {
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return 0, err
-	}
-	defer tx.Rollback()
-
-	stmt, err := tx.PrepareContext(ctx, `
+	const upsertSQL = `
 		INSERT INTO projects (
 			id, slug, name, tagline, pitch, description, logo_url, screenshot_urls_json,
 			repo_url, demo_url, video_url, links_json, team_json, won_bounties_json,
@@ -122,11 +95,25 @@ func (s *SQLiteStore) BulkUpsertProjects(ctx context.Context, projects []loops.P
 			enriched = MAX(projects.enriched, excluded.enriched),
 			submitted_at = excluded.submitted_at,
 			synced_at = excluded.synced_at
-	`)
-	if err != nil {
-		return 0, err
+	`
+
+	var (
+		tx   *sql.Tx
+		stmt *sql.Stmt
+		err  error
+	)
+	if s.useTx {
+		tx, err = s.db.BeginTx(ctx, nil)
+		if err != nil {
+			return 0, err
+		}
+		defer tx.Rollback()
+		stmt, err = tx.PrepareContext(ctx, upsertSQL)
+		if err != nil {
+			return 0, err
+		}
+		defer stmt.Close()
 	}
-	defer stmt.Close()
 
 	now := time.Now().UTC().Format(time.RFC3339)
 	count := 0
@@ -162,19 +149,27 @@ func (s *SQLiteStore) BulkUpsertProjects(ctx context.Context, projects []loops.P
 			loopsURL = fmt.Sprintf("%s/explore-projects/%s", loops.BaseURL, p.Slug)
 		}
 
-		if _, err := stmt.ExecContext(ctx,
+		args := []any{
 			p.ID, p.Slug, p.Name, p.Tagline, p.Pitch, p.Description, p.LogoURL, shotsJSON,
 			p.RepoURL, p.DemoURL, p.VideoURL, linksJSON, teamJSON, bountiesJSON,
 			primaryTrack, tracksJSON, evSlug, evName, loopsURL, isWin,
 			enr, p.SubmittedAt, now,
-		); err != nil {
+		}
+		if stmt != nil {
+			_, err = stmt.ExecContext(ctx, args...)
+		} else {
+			_, err = s.db.ExecContext(ctx, upsertSQL, args...)
+		}
+		if err != nil {
 			return count, fmt.Errorf("upsert %s: %w", p.Slug, err)
 		}
 		count++
 	}
 
-	if err := tx.Commit(); err != nil {
-		return 0, err
+	if tx != nil {
+		if err := tx.Commit(); err != nil {
+			return 0, err
+		}
 	}
 	return count, nil
 }
@@ -406,13 +401,7 @@ func (s *SQLiteStore) GetAIJudgement(ctx context.Context, projectID string) (*AI
 
 // SaveAIJudgement stores the canonical 1-AI-Judge result using INSERT OR IGNORE so the first judge verdict stays immutable and cached for everyone.
 func (s *SQLiteStore) SaveAIJudgement(ctx context.Context, j *AIJudgement) error {
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-
-	_, err = tx.ExecContext(ctx, `
+	_, err := s.db.ExecContext(ctx, `
 		INSERT OR IGNORE INTO ai_judgements (
 			project_id, judge_id, model_name, engine_mode, track_slug,
 			overall_score, grand_prize_score, verdict_tier, headline, summary,
@@ -434,25 +423,16 @@ func (s *SQLiteStore) SaveAIJudgement(ctx context.Context, j *AIJudgement) error
 		return err
 	}
 
-	_, err = tx.ExecContext(ctx, `
+	_, err = s.db.ExecContext(ctx, `
 		UPDATE projects SET ai_score = (SELECT overall_score FROM ai_judgements WHERE project_id = ?)
 		WHERE id = ?
 	`, j.ProjectID, j.ProjectID)
-	if err != nil {
-		return err
-	}
-	return tx.Commit()
+	return err
 }
 
 func (s *SQLiteStore) UpsertHumanVerdict(ctx context.Context, v HumanVerdict) (int, int, int, error) {
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return 0, 0, 0, err
-	}
-	defer tx.Rollback()
-
 	var existing string
-	err = tx.QueryRowContext(ctx, `SELECT verdict FROM human_verdicts WHERE project_id = ? AND user_id = ?`, v.ProjectID, v.UserID).Scan(&existing)
+	err := s.db.QueryRowContext(ctx, `SELECT verdict FROM human_verdicts WHERE project_id = ? AND user_id = ?`, v.ProjectID, v.UserID).Scan(&existing)
 	isNew := errors.Is(err, sql.ErrNoRows)
 	if err != nil && !isNew {
 		return 0, 0, 0, err
@@ -464,14 +444,14 @@ func (s *SQLiteStore) UpsertHumanVerdict(ctx context.Context, v HumanVerdict) (i
 	}
 
 	if isNew {
-		if _, err := tx.ExecContext(ctx, `
+		if _, err := s.db.ExecContext(ctx, `
 			INSERT INTO human_verdicts (project_id, user_id, user_handle, verdict, reason, created_at, updated_at)
 			VALUES (?, ?, ?, ?, ?, ?, ?)
 		`, v.ProjectID, v.UserID, v.UserHandle, v.Verdict, v.Reason, now, now); err != nil {
 			return 0, 0, 0, err
 		}
 	} else {
-		if _, err := tx.ExecContext(ctx, `
+		if _, err := s.db.ExecContext(ctx, `
 			UPDATE human_verdicts SET verdict = ?, reason = ?, user_handle = ?, updated_at = ?
 			WHERE project_id = ? AND user_id = ?
 		`, v.Verdict, v.Reason, v.UserHandle, now, v.ProjectID, v.UserID); err != nil {
@@ -479,9 +459,9 @@ func (s *SQLiteStore) UpsertHumanVerdict(ctx context.Context, v HumanVerdict) (i
 		}
 	}
 
-	// Recompute exact counters atomically
+	// Recompute exact counters
 	var correctCount, incorrectCount int
-	if err := tx.QueryRowContext(ctx, `
+	if err := s.db.QueryRowContext(ctx, `
 		SELECT
 			COALESCE(SUM(CASE WHEN verdict = 'correct' THEN 1 ELSE 0 END), 0),
 			COALESCE(SUM(CASE WHEN verdict = 'incorrect' THEN 1 ELSE 0 END), 0)
@@ -490,14 +470,14 @@ func (s *SQLiteStore) UpsertHumanVerdict(ctx context.Context, v HumanVerdict) (i
 		return 0, 0, 0, err
 	}
 
-	if _, err := tx.ExecContext(ctx, `
+	if _, err := s.db.ExecContext(ctx, `
 		UPDATE projects SET human_correct_count = ?, human_incorrect_count = ? WHERE id = ?
 	`, correctCount, incorrectCount, v.ProjectID); err != nil {
 		return 0, 0, 0, err
 	}
 
 	// Update existing comments by this user on this project with their current stance badge
-	_, _ = tx.ExecContext(ctx, `
+	_, _ = s.db.ExecContext(ctx, `
 		UPDATE comments SET user_verdict = ? WHERE project_id = ? AND user_id = ?
 	`, v.Verdict, v.ProjectID, v.UserID)
 
@@ -506,7 +486,7 @@ func (s *SQLiteStore) UpsertHumanVerdict(ctx context.Context, v HumanVerdict) (i
 	if isNew {
 		xpDelta = 15
 		today := time.Now().UTC().Format("2006-01-02")
-		_, _ = tx.ExecContext(ctx, `
+		_, _ = s.db.ExecContext(ctx, `
 			INSERT INTO user_profiles (user_id, handle, xp, streak_days, votes_count, last_active_date)
 			VALUES (?, ?, 15, 1, 1, ?)
 			ON CONFLICT(user_id) DO UPDATE SET
@@ -521,9 +501,6 @@ func (s *SQLiteStore) UpsertHumanVerdict(ctx context.Context, v HumanVerdict) (i
 		`, v.UserID, v.UserHandle, today, today, today, today)
 	}
 
-	if err := tx.Commit(); err != nil {
-		return 0, 0, 0, err
-	}
 	return correctCount, incorrectCount, xpDelta, nil
 }
 
@@ -622,14 +599,8 @@ func (s *SQLiteStore) ListComments(ctx context.Context, projectID, userID, sortB
 }
 
 func (s *SQLiteStore) CreateComment(ctx context.Context, projectID, parentID, userID, handle, color, body string) (*Comment, error) {
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return nil, err
-	}
-	defer tx.Rollback()
-
 	var userVerdict string
-	_ = tx.QueryRowContext(ctx, `SELECT verdict FROM human_verdicts WHERE project_id = ? AND user_id = ?`, projectID, userID).Scan(&userVerdict)
+	_ = s.db.QueryRowContext(ctx, `SELECT verdict FROM human_verdicts WHERE project_id = ? AND user_id = ?`, projectID, userID).Scan(&userVerdict)
 
 	id := newID("cmt")
 	now := time.Now().UTC().Format(time.RFC3339)
@@ -644,22 +615,22 @@ func (s *SQLiteStore) CreateComment(ctx context.Context, projectID, parentID, us
 		parentArg = parentID
 	}
 
-	if _, err := tx.ExecContext(ctx, `
+	if _, err := s.db.ExecContext(ctx, `
 		INSERT INTO comments (id, project_id, parent_id, user_id, author_handle, author_color, user_verdict, body, created_at)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
 	`, id, projectID, parentArg, userID, handle, color, userVerdict, body, now); err != nil {
 		return nil, err
 	}
 
-	if _, err := tx.ExecContext(ctx, `UPDATE projects SET comments_count = comments_count + 1 WHERE id = ?`, projectID); err != nil {
+	if _, err := s.db.ExecContext(ctx, `UPDATE projects SET comments_count = comments_count + 1 WHERE id = ?`, projectID); err != nil {
 		return nil, err
 	}
 	if parentID != "" {
-		_, _ = tx.ExecContext(ctx, `UPDATE comments SET replies_count = replies_count + 1 WHERE id = ?`, parentID)
+		_, _ = s.db.ExecContext(ctx, `UPDATE comments SET replies_count = replies_count + 1 WHERE id = ?`, parentID)
 	}
 
 	today := time.Now().UTC().Format("2006-01-02")
-	_, _ = tx.ExecContext(ctx, `
+	_, _ = s.db.ExecContext(ctx, `
 		INSERT INTO user_profiles (user_id, handle, avatar_color, xp, streak_days, comments_count, last_active_date)
 		VALUES (?, ?, ?, 10, 1, 1, ?)
 		ON CONFLICT(user_id) DO UPDATE SET
@@ -667,10 +638,6 @@ func (s *SQLiteStore) CreateComment(ctx context.Context, projectID, parentID, us
 			comments_count = user_profiles.comments_count + 1,
 			last_active_date = ?
 	`, userID, handle, color, today, today)
-
-	if err := tx.Commit(); err != nil {
-		return nil, err
-	}
 
 	return &Comment{
 		ID:           id,
@@ -690,22 +657,16 @@ func (s *SQLiteStore) CreateComment(ctx context.Context, projectID, parentID, us
 }
 
 func (s *SQLiteStore) ToggleCommentLike(ctx context.Context, commentID, userID string) (bool, int, error) {
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return false, 0, err
-	}
-	defer tx.Rollback()
-
 	var exists int
-	err = tx.QueryRowContext(ctx, `SELECT 1 FROM comment_likes WHERE comment_id = ? AND user_id = ?`, commentID, userID).Scan(&exists)
+	err := s.db.QueryRowContext(ctx, `SELECT 1 FROM comment_likes WHERE comment_id = ? AND user_id = ?`, commentID, userID).Scan(&exists)
 	liked := false
 	if errors.Is(err, sql.ErrNoRows) {
-		if _, err := tx.ExecContext(ctx, `INSERT INTO comment_likes (comment_id, user_id) VALUES (?, ?)`, commentID, userID); err != nil {
+		if _, err := s.db.ExecContext(ctx, `INSERT INTO comment_likes (comment_id, user_id) VALUES (?, ?)`, commentID, userID); err != nil {
 			return false, 0, err
 		}
 		liked = true
 	} else if err == nil {
-		if _, err := tx.ExecContext(ctx, `DELETE FROM comment_likes WHERE comment_id = ? AND user_id = ?`, commentID, userID); err != nil {
+		if _, err := s.db.ExecContext(ctx, `DELETE FROM comment_likes WHERE comment_id = ? AND user_id = ?`, commentID, userID); err != nil {
 			return false, 0, err
 		}
 		liked = false
@@ -714,14 +675,10 @@ func (s *SQLiteStore) ToggleCommentLike(ctx context.Context, commentID, userID s
 	}
 
 	var count int
-	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM comment_likes WHERE comment_id = ?`, commentID).Scan(&count); err != nil {
+	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM comment_likes WHERE comment_id = ?`, commentID).Scan(&count); err != nil {
 		return false, 0, err
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE comments SET likes_count = ? WHERE id = ?`, count, commentID); err != nil {
-		return false, 0, err
-	}
-
-	if err := tx.Commit(); err != nil {
+	if _, err := s.db.ExecContext(ctx, `UPDATE comments SET likes_count = ? WHERE id = ?`, count, commentID); err != nil {
 		return false, 0, err
 	}
 	return liked, count, nil
@@ -731,13 +688,7 @@ func (s *SQLiteStore) RecordEngagement(ctx context.Context, ev EngagementEvent) 
 	if ev.UserID == "" || ev.ProjectID == "" || ev.EventType == "" {
 		return nil
 	}
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-
-	if _, err := tx.ExecContext(ctx, `
+	if _, err := s.db.ExecContext(ctx, `
 		INSERT INTO engagement_events (user_id, project_id, event_type, watch_ms, track_slug)
 		VALUES (?, ?, ?, ?, ?)
 	`, ev.UserID, ev.ProjectID, ev.EventType, ev.WatchMS, ev.TrackSlug); err != nil {
@@ -746,15 +697,15 @@ func (s *SQLiteStore) RecordEngagement(ctx context.Context, ev EngagementEvent) 
 
 	switch ev.EventType {
 	case "impression":
-		_, _ = tx.ExecContext(ctx, `UPDATE projects SET impressions_count = impressions_count + 1 WHERE id = ?`, ev.ProjectID)
+		_, _ = s.db.ExecContext(ctx, `UPDATE projects SET impressions_count = impressions_count + 1 WHERE id = ?`, ev.ProjectID)
 	case "watch":
 		if ev.WatchMS > 0 && ev.WatchMS < 600000 {
-			_, _ = tx.ExecContext(ctx, `UPDATE projects SET total_watch_ms = total_watch_ms + ? WHERE id = ?`, ev.WatchMS, ev.ProjectID)
+			_, _ = s.db.ExecContext(ctx, `UPDATE projects SET total_watch_ms = total_watch_ms + ? WHERE id = ?`, ev.WatchMS, ev.ProjectID)
 		}
 	case "share":
-		_, _ = tx.ExecContext(ctx, `UPDATE projects SET shares_count = shares_count + 1 WHERE id = ?`, ev.ProjectID)
+		_, _ = s.db.ExecContext(ctx, `UPDATE projects SET shares_count = shares_count + 1 WHERE id = ?`, ev.ProjectID)
 	}
-	return tx.Commit()
+	return nil
 }
 
 func (s *SQLiteStore) GetUserSignalSummary(ctx context.Context, userID string) (*UserSignalSummary, error) {

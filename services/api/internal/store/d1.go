@@ -7,7 +7,8 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"time"
+
+	"github.com/iJ03l/nearstarter/services/api/internal/httpcli"
 )
 
 // D1Client executes parameterized SQL statements directly against Cloudflare D1 via the Cloudflare REST API
@@ -17,7 +18,6 @@ type D1Client struct {
 	databaseID string
 	apiToken   string
 	bridgeURL  string
-	httpClient *http.Client
 }
 
 // NewD1Client creates a Cloudflare D1 client. If bridgeURL is set (e.g. from the Cloudflare Container gateway),
@@ -28,7 +28,6 @@ func NewD1Client(accountID, databaseID, apiToken, bridgeURL string) *D1Client {
 		databaseID: databaseID,
 		apiToken:   apiToken,
 		bridgeURL:  bridgeURL,
-		httpClient: &http.Client{Timeout: 20 * time.Second},
 	}
 }
 
@@ -70,7 +69,7 @@ func (c *D1Client) Query(ctx context.Context, sqlQuery string, params ...any) ([
 		req.Header.Set("Authorization", "Bearer "+c.apiToken)
 	}
 
-	resp, err := c.httpClient.Do(req)
+	resp, err := httpcli.Do(req)
 	if err != nil {
 		return nil, err
 	}
