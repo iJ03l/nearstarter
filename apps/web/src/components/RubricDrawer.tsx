@@ -43,7 +43,10 @@ export function RubricDrawer({ project, track, onClose, onVote }: RubricDrawerPr
               <h3 className="font-display text-[17px] font-bold leading-none text-white">
                 AI Judge Verdict
               </h3>
-              <p className="mt-0.5 text-[10.5px] font-extrabold uppercase tracking-wider text-[#58CC02]">
+              <p
+                title="Auto-categorized track matched to the official Loops.house rubric (Loops.house public project pages do not expose track tags)."
+                className="mt-0.5 text-[10.5px] font-extrabold uppercase tracking-wider text-[#58CC02]"
+              >
                 {track.emoji} {track.name}
               </p>
             </div>

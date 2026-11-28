@@ -1,6 +1,8 @@
 package rubric
 
 import (
+	"regexp"
+	"sort"
 	"strings"
 )
 
@@ -357,49 +359,144 @@ func GetTrack(slug string) Track {
 	return trackBySlug["open-innovation"]
 }
 
-// ClassifyTracks infers the primary track and matching secondary tracks from a project's text and repo URL.
+type trackRule struct {
+	re  *regexp.Regexp
+	pts float64
+	cap int
+}
+
+var compiledTrackRules = map[string][]trackRule{
+	"unstoppable-defi": {
+		{regexp.MustCompile(`(?i)\b(?:unstoppable defi|perp dex|perpetuals?|orderbook|clmm|amm|defi|cross-chain swap|limit orders?|liquidity pools?|lending|borrowing|arbitrage|yield farming|defi harness)\b`), 4, 5},
+		{regexp.MustCompile(`(?i)\b(?:dex|swaps?|swapping|vaults?|yields?|liquidity|collateral|hedging|staking|leverage|margin trading|rhea|ref\.finance|templar|defillama|trading bot|trading agent|portfolio rebalance)\b`), 2, 5},
+	},
+	"investment-thesis": {
+		{regexp.MustCompile(`(?i)\b(?:investment thesis|valuation model|on-?chain analytics|bigquery|near thesis|crypto_near_mainnet_us|intents explorer api|reproducible thesis|tokenomics model)\b`), 5, 4},
+		{regexp.MustCompile(`(?i)\b(?:thesis|valuation|fundamentals|cohort analysis|tvl|net inflows?|macro thesis|investor dashboard|benchmark report|rebuild\.mjs)\b`), 3, 4},
+	},
+	"privacy-private-ai": {
+		{regexp.MustCompile(`(?i)\b(?:privacy & private ai|private ai|confidential ai|confidential compute|confidential inference|verifiable inference|tee attestation|zero[- ]knowledge|zk[- ]?proof|zk[- ]?snark|zk[- ]?stark|fhe|homomorphic encryption|sealed information)\b`), 5, 4},
+		{regexp.MustCompile(`(?i)\b(?:enclave|phala|intel tdx|tdx|sgx|attestation|shielded|stealth address|mixer|zkp|circom|noir|cloud-api\.near\.ai|private inference)\b`), 3, 4},
+		{regexp.MustCompile(`(?i)\b(?:tee|privacy|confidentiality|encrypted)\b`), 1.5, 3},
+	},
+	"autonomous-business": {
+		{regexp.MustCompile(`(?i)\b(?:autonomous business|ai treasurer|treasurer|accounts payable|accounts receivable|procurement|revenue shar\w*|business agent|ai company|agent corp|company treasury|company's whole treasury)\b`), 6, 4},
+		{regexp.MustCompile(`(?i)\b(?:treasury management|suppliers?|vendor payouts?|invoicing & payroll|bookkeeping|operating budget|enterprise treasury|owners'? vote)\b`), 3, 3},
+	},
+	"ai-swarms": {
+		{regexp.MustCompile(`(?i)\b(?:ai swarms?|agent swarms?|multi[- ]?agent|swarmkit|collective purchasing|coordination markets?|coordination layer|sub[- ]?accounts? per agent|agent fleet|emergent econom\w*)\b`), 5, 4},
+		{regexp.MustCompile(`(?i)\b(?:swarm|orchestrat\w*|hive|multiagent|agent[- ]to[- ]agent bidding|collaborating agents)\b`), 3, 3},
+	},
+	"ai-security-defense": {
+		{regexp.MustCompile(`(?i)\b(?:ai security|sentinel|prompt injection|scam detection|fraud detection|phishing detection|anti[- ]?bot|captcha|sandboxed wallet|policy engine|scoped function[- ]?call|human verification)\b`), 5, 4},
+		{regexp.MustCompile(`(?i)\b(?:security audit|vulnerability scanner|smart contract audit|exploit detection|firewall|guardrails?|reputation & scam|function[- ]?call access keys?|agent leash|spending limits?)\b`), 3, 4},
+		{regexp.MustCompile(`(?i)\b(?:malicious|drainer|blacklist|honeypot|injection attack|security dashboard)\b`), 2, 3},
+	},
+	"agent-economy": {
+		{regexp.MustCompile(`(?i)\b(?:agent economy|x402|paywall|agent market|market\.near\.ai|pingpay|agent commerce|compute market|inference marketplace|hire agents?|paid apis?)\b`), 5, 4},
+		{regexp.MustCompile(`(?i)\b(?:micropayments?|pay[- ]per[- ]call|api payment|monetiz\w* workflows?|mcp server|citation rail|bounty marketplace|agent earnings)\b`), 3, 4},
+	},
+	"real-world-money": {
+		{regexp.MustCompile(`(?i)\b(?:real[- ]world money|payroll|remittances?|merchant payments?|point[- ]of[- ]sale|pos terminal|pay any email|salaries|salary|freelancer payouts?|invoice financing|invoicing|local currency|pay a local|qris|promptpay|duitnow)\b`), 5, 4},
+		{regexp.MustCompile(`(?i)\b(?:stablecoin rails?|merchant checkout|fiat on[- ]?ramp|fiat off[- ]?ramp|cross[- ]border payments?|bill pay|rent payment|everyday payments?|receipt scanner|shop online)\b`), 3, 4},
+		{regexp.MustCompile(`(?i)\b(?:invoices?|payouts?|usdc payment)\b`), 2, 3},
+	},
+	"games-real-economies": {
+		{regexp.MustCompile(`(?i)\b(?:games? with real econom\w*|turns that risk into a game|action[- ]rpg|mmorpg|roguelike|virtual world|game loop|player[- ]owned|nep[- ]?245|on[- ]?chain game|mini[- ]?game)\b`), 5, 4},
+		{regexp.MustCompile(`(?i)\b(?:rpg|dungeon|arena|quests?|npc|npcs|multiplayer|poker|chess|blackjack|arcade|loot|craft(?:ing)?|boss fight|leaderboard game|betting game|trivia game)\b`), 3, 5},
+		{regexp.MustCompile(`(?i)\b(?:game|gaming|players?)\b`), 1.5, 2},
+	},
+	"nfts-that-do-something": {
+		{regexp.MustCompile(`(?i)\b(?:nfts? that do something|nep[- ]?171|non[- ]fungible|dynamic nft|nft as accounts?|tla[- ]contracts|top level accounts?|soulbound)\b`), 5, 4},
+		{regexp.MustCompile(`(?i)\b(?:nfts?|collectibles?|digital passport|event tickets?|ticketing|royalties|badges?|membership pass|on[- ]?chain credentials?|minting nft)\b`), 3, 4},
+	},
+	"memecoins-with-mechanics": {
+		{regexp.MustCompile(`(?i)\b(?:memecoins? with mechanics|memecoins?|meme\.cooking|meme[- ]cooking|meme token|bonding curve|shitcoin|token ritual)\b`), 6, 4},
+		{regexp.MustCompile(`(?i)\b(?:meme coin|meme challenge|on[- ]?chain ritual|rebasing meme|community ritual|degen)\b`), 3, 3},
+	},
+	"social-money": {
+		{regexp.MustCompile(`(?i)\b(?:social money|sputnik dao|sputnik|trezu|near\.social|savings circle|rosca|ajo|shared budgets?|collective ownership|community treasury)\b`), 5, 4},
+		{regexp.MustCompile(`(?i)\b(?:dao governance|dao voting|multisig|crowdfund\w*|tipping|creator patronage|community payouts?|group treasury|social graph)\b`), 3, 4},
+		{regexp.MustCompile(`(?i)\b(?:dao|patron|community fund)\b`), 2, 2},
+	},
+	"open-innovation": {
+		{regexp.MustCompile(`(?i)\b(?:open innovation|chain abstraction|chain signatures?|v1\.signer|mpc signer|confidential key derivation|key derivation)\b`), 5, 4},
+		{regexp.MustCompile(`(?i)\b(?:wallet assistant|seedless wallet|social login|google login|passkey|sdk|cli tool|developer tool\w*|devtool|smart contract framework|compiler|indexer|rpc|meta[- ]?transaction|relayer)\b`), 3, 4},
+		{regexp.MustCompile(`(?i)\b(?:cross[- ]chain identity|hardware|chrome extension|vscode|browser extension|protocol)\b`), 2, 2},
+	},
+}
+
+func scoreRuleMatches(re *regexp.Regexp, text string, pts float64, cap int) float64 {
+	if text == "" {
+		return 0
+	}
+	matches := re.FindAllString(text, -1)
+	if len(matches) == 0 {
+		return 0
+	}
+	uniq := make(map[string]struct{}, len(matches))
+	for _, m := range matches {
+		uniq[strings.ToLower(m)] = struct{}{}
+		if len(uniq) >= cap {
+			break
+		}
+	}
+	return float64(len(uniq)) * pts
+}
+
+// ClassifyTracks infers the primary track and matching secondary tracks using whole-word regex matching.
+// Loops.house public pages do not expose each submission's selected track ("categoryLabel" is always "BUILD"),
+// so Nearstarter classifies projects by semantic track signals while avoiding false substring collisions.
 func ClassifyTracks(name, tagline, description, repoURL string) (primary string, all []string) {
-	corpus := strings.ToLower(name + " " + tagline + " " + description + " " + repoURL)
-	bestSlug := "open-innovation"
-	bestScore := 0
+	title := strings.TrimSpace(name + " " + tagline)
+	lead := description
+	rest := ""
+	if len(description) > 240 {
+		lead = description[:240]
+		rest = description[240:]
+	}
+	if repoURL != "" {
+		rest += " " + repoURL
+	}
 
 	type scored struct {
 		slug  string
-		score int
+		score float64
 	}
-	var hits []scored
+	hits := make([]scored, 0, len(Tracks))
 
-	for _, t := range Tracks {
-		if t.Slug == "open-innovation" {
-			continue
-		}
-		score := 0
-		for _, kw := range t.Keywords {
-			if strings.Contains(corpus, kw) {
-				// Stronger weight if keyword appears in name/tagline
-				if strings.Contains(strings.ToLower(name+" "+tagline), kw) {
-					score += 3
-				} else {
-					score += 2
-				}
-			}
+	for slug, rules := range compiledTrackRules {
+		score := 0.0
+		for _, r := range rules {
+			score += scoreRuleMatches(r.re, title, r.pts*2.5, r.cap)
+			score += scoreRuleMatches(r.re, lead, r.pts*1.4, r.cap)
+			score += scoreRuleMatches(r.re, rest, r.pts*1.0, r.cap)
 		}
 		if score > 0 {
-			hits = append(hits, scored{slug: t.Slug, score: score})
-			if score > bestScore {
-				bestScore = score
-				bestSlug = t.Slug
-			}
+			hits = append(hits, scored{slug: slug, score: score})
 		}
 	}
 
-	if bestScore == 0 {
+	if len(hits) == 0 {
 		return "open-innovation", []string{"open-innovation"}
 	}
 
+	sort.SliceStable(hits, func(i, j int) bool {
+		if hits[i].score != hits[j].score {
+			return hits[i].score > hits[j].score
+		}
+		return hits[i].slug < hits[j].slug
+	})
+
+	bestSlug := hits[0].slug
+	bestScore := hits[0].score
 	all = []string{bestSlug}
-	for _, h := range hits {
-		if h.slug != bestSlug && h.score >= 3 && len(all) < 3 {
+	threshold := bestScore * 0.45
+	if threshold < 6.0 {
+		threshold = 6.0
+	}
+	for _, h := range hits[1:] {
+		if h.score >= threshold && len(all) < 3 {
 			all = append(all, h.slug)
 		}
 	}

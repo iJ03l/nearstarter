@@ -23,6 +23,7 @@ import type {
 import {
   fetchFeed,
   fetchProfile,
+  fetchProject,
   fetchTracks,
   formatShortHexAccount,
   getOrCreateJudgeIdentity,
@@ -37,6 +38,7 @@ import { RubricDrawer } from "./RubricDrawer";
 import { TracksView } from "./TracksView";
 import { ProfileView } from "./ProfileView";
 import { SearchOverlay } from "./SearchOverlay";
+import { ShareCardModal } from "./ShareCardModal";
 
 type MainTab = "fyp" | "community" | "disputed" | "tracks" | "profile";
 type SideDrawer = "none" | "comments" | "rubric";
@@ -71,14 +73,18 @@ export function TikTokApp({ initialPinSlug = "" }: { initialPinSlug?: string }) 
 
   // Active reel index + watch-time telemetry
   const [activeIndex, setActiveIndex] = useState<number>(0);
+  const [jumpSeq, setJumpSeq] = useState<number>(0);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const cardRefs = useRef<Map<number, HTMLDivElement>>(new Map());
   const watchStartRef = useRef<{ projectId: string; trackSlug: string; ts: number } | null>(null);
   const impressedRef = useRef<Set<string>>(new Set());
+  const skipReloadSlugRef = useRef<string | null>(null);
+  const jumpRequestIdRef = useRef<number>(0);
 
   // Right drawers & overlays
   const [drawer, setDrawer] = useState<SideDrawer>("none");
   const [searchOpen, setSearchOpen] = useState<boolean>(false);
+  const [shareProject, setShareProject] = useState<Project | null>(null);
 
   // Metadata & judge profile
   const [tracks, setTracks] = useState<TrackMeta[]>([]);
@@ -139,6 +145,19 @@ export function TikTokApp({ initialPinSlug = "" }: { initialPinSlug?: string }) 
   const feedMode: "fyp" | "community" | "disputed" =
     activeTab === "community" ? "community" : activeTab === "disputed" ? "disputed" : "fyp";
 
+  const resetScrollToTop = useCallback(() => {
+    const root = scrollRef.current;
+    if (!root) return;
+    root.style.scrollBehavior = "auto";
+    root.scrollTop = 0;
+    window.requestAnimationFrame(() => {
+      if (scrollRef.current) {
+        scrollRef.current.scrollTop = 0;
+        scrollRef.current.style.scrollBehavior = "";
+      }
+    });
+  }, []);
+
   // Initial feed load whenever mode, track filter, or pinned project changes
   const loadInitialFeed = useCallback(async () => {
     setLoadingFeed(true);
@@ -156,9 +175,7 @@ export function TikTokApp({ initialPinSlug = "" }: { initialPinSlug?: string }) 
       setFeed(res.items);
       setTotalProjects(res.totalProjects || 2465);
       setHasMore(res.hasMore);
-      if (scrollRef.current) {
-        scrollRef.current.scrollTo({ top: 0, behavior: "instant" as ScrollBehavior });
-      }
+      setJumpSeq((s) => s + 1);
     } catch (err) {
       setFeedError(err instanceof Error ? err.message : "Failed to load feed");
     } finally {
@@ -168,9 +185,20 @@ export function TikTokApp({ initialPinSlug = "" }: { initialPinSlug?: string }) 
 
   useEffect(() => {
     if (activeTab === "fyp" || activeTab === "community" || activeTab === "disputed") {
+      if (skipReloadSlugRef.current && skipReloadSlugRef.current === pinSlug && activeTab === "fyp") {
+        skipReloadSlugRef.current = null;
+        return;
+      }
       void loadInitialFeed();
     }
-  }, [activeTab, loadInitialFeed]);
+  }, [activeTab, pinSlug, loadInitialFeed]);
+
+  // Ensure scroll viewport reliably snaps to top reel after initial load or search jump
+  useEffect(() => {
+    if (!loadingFeed && jumpSeq > 0) {
+      resetScrollToTop();
+    }
+  }, [loadingFeed, jumpSeq, resetScrollToTop]);
 
   // Load more projects as viewer approaches end of feed
   const loadMoreFeed = useCallback(async () => {
@@ -342,6 +370,7 @@ export function TikTokApp({ initialPinSlug = "" }: { initialPinSlug?: string }) 
       if (e.key === "Escape") {
         setDrawer("none");
         setSearchOpen(false);
+        setShareProject(null);
         return;
       }
       if (activeTab !== "fyp" && activeTab !== "community" && activeTab !== "disputed") return;
@@ -405,30 +434,82 @@ export function TikTokApp({ initialPinSlug = "" }: { initialPinSlug?: string }) 
     [votingMap, showToast],
   );
 
-  const handleShare = useCallback(
-    (project: Project) => {
-      const shareUrl = `${window.location.origin}/p/${project.slug}`;
-      sendEngagement({
-        projectId: project.id,
-        eventType: "share",
-        trackSlug: project.primaryTrack,
-      });
-      setFeed((prev) =>
-        prev.map((p) => (p.id === project.id ? { ...p, sharesCount: p.sharesCount + 1 } : p)),
-      );
-      if (navigator.clipboard) {
-        void navigator.clipboard.writeText(shareUrl);
-      }
-      showToast(`Link copied! Ask X if the AI got ${project.name} Right or Wrong.`);
-    },
-    [showToast],
-  );
-
-  const handleJumpToProject = useCallback((project: Project) => {
-    setSelectedTrack("all");
-    setPinSlug(project.slug);
-    setActiveTab("fyp");
+  const handleShare = useCallback((project: Project) => {
+    const shareUrl = `${window.location.origin}/p/${encodeURIComponent(project.slug)}`;
+    sendEngagement({
+      projectId: project.id,
+      eventType: "share",
+      trackSlug: project.primaryTrack,
+    });
+    setFeed((prev) =>
+      prev.map((p) => (p.id === project.id ? { ...p, sharesCount: p.sharesCount + 1 } : p)),
+    );
+    if (navigator.clipboard) {
+      void navigator.clipboard.writeText(shareUrl);
+    }
+    setShareProject(project);
   }, []);
+
+  const handleJumpToProject = useCallback(
+    (project: Project) => {
+      const reqId = ++jumpRequestIdRef.current;
+      const willTriggerReload =
+        feedMode !== "fyp" || selectedTrack !== "all" || pinSlug !== project.slug;
+      skipReloadSlugRef.current = willTriggerReload ? project.slug : null;
+
+      const needsFeedTail = activeTab !== "fyp" || selectedTrack !== "all" || feed.length < 3;
+
+      setDrawer("none");
+      setFeedError("");
+      setLoadingFeed(false);
+      setActiveIndex(0);
+      setSelectedTrack("all");
+      setPinSlug(project.slug);
+      setActiveTab("fyp");
+
+      // Immediately move/promote the clicked project to top of the feed (index 0)
+      setFeed((prev) => [
+        { ...project, fypReason: "Selected project" },
+        ...prev.filter((x) => x.id !== project.id),
+      ]);
+      setJumpSeq((s) => s + 1);
+      window.requestAnimationFrame(() => resetScrollToTop());
+
+      // Hydrate full AI Judge rubric, user verdict & playable X media cleanly into index 0
+      void fetchProject(project.slug)
+        .then((res) => {
+          if (jumpRequestIdRef.current !== reqId || !res.project) return;
+          setFeed((prev) => {
+            const hydrated = { ...res.project, fypReason: "Selected project" };
+            const rest = prev.filter((x) => x.id !== res.project.id);
+            return [hydrated, ...rest];
+          });
+        })
+        .catch(() => {});
+
+      // Refresh trailing recommendations if jumping in from another tab/track filter
+      if (needsFeedTail) {
+        void fetchFeed({
+          mode: "fyp",
+          track: "all",
+          limit: 8,
+          pin: project.slug,
+        })
+          .then((res) => {
+            if (jumpRequestIdRef.current !== reqId) return;
+            setTotalProjects(res.totalProjects || 2465);
+            setHasMore(res.hasMore);
+            setFeed((prev) => {
+              const head = prev[0]?.id === project.id ? prev[0] : res.items[0] || project;
+              const tail = res.items.filter((x) => x.id !== head.id);
+              return [head, ...tail];
+            });
+          })
+          .catch(() => {});
+      }
+    },
+    [activeTab, feedMode, selectedTrack, pinSlug, feed.length, resetScrollToTop],
+  );
 
   const handleLaunchTrack = useCallback((slug: string) => {
     setPinSlug("");
@@ -912,6 +993,15 @@ export function TikTokApp({ initialPinSlug = "" }: { initialPinSlug?: string }) 
           tracks={tracks}
           onClose={() => setSearchOpen(false)}
           onSelectProject={handleJumpToProject}
+        />
+      )}
+
+      {/* Bespoke Project Share Card Modal */}
+      {shareProject && (
+        <ShareCardModal
+          project={shareProject}
+          track={trackBySlug.get(shareProject.primaryTrack) ?? FALLBACK_TRACK}
+          onClose={() => setShareProject(null)}
         />
       )}
 

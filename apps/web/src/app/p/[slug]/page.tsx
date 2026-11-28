@@ -1,50 +1,6 @@
 import type { Metadata } from "next";
 import { TikTokApp } from "@/components/TikTokApp";
-
-interface ProjectMetaResponse {
-  project?: {
-    name?: string;
-    aiScore?: number | null;
-    aiJudgement?: {
-      overallScore?: number;
-      verdictTier?: string;
-      headline?: string;
-    } | null;
-  };
-}
-
-async function fetchProjectMeta(slug: string): Promise<ProjectMetaResponse | null> {
-  const path = `/api/projects/${encodeURIComponent(slug)}`;
-  try {
-    const mod = await import("cloudflare:workers").catch(() => null);
-    const cfEnv = (mod?.env ?? {}) as {
-      API?: { fetch(req: Request): Promise<Response> };
-      API_BASE_URL?: string;
-    };
-    const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 1500);
-    try {
-      let res: Response;
-      if (cfEnv.API && typeof cfEnv.API.fetch === "function") {
-        res = await cfEnv.API.fetch(
-          new Request(`https://nearstarter-api.internal${path}`, { signal: ctrl.signal }),
-        );
-      } else {
-        const base = (cfEnv.API_BASE_URL || process.env.API_BASE_URL || "https://api.nearstarter.online").replace(
-          /\/$/,
-          "",
-        );
-        res = await fetch(`${base}${path}`, { signal: ctrl.signal });
-      }
-      if (!res.ok) return null;
-      return (await res.json()) as ProjectMetaResponse;
-    } finally {
-      clearTimeout(timer);
-    }
-  } catch {
-    return null;
-  }
-}
+import { fetchProjectServer } from "@/lib/project-server";
 
 export async function generateMetadata({
   params,
@@ -53,8 +9,9 @@ export async function generateMetadata({
 }): Promise<Metadata> {
   const { slug } = await params;
   const decoded = decodeURIComponent(slug);
-  const data = await fetchProjectMeta(decoded);
+  const data = await fetchProjectServer(decoded);
   const proj = data?.project;
+  const trackName = data?.track?.name;
   const rawScore = proj?.aiJudgement?.overallScore ?? proj?.aiScore ?? null;
   const scoreLabel = rawScore !== null ? `${Math.round(rawScore)}/100` : null;
 
@@ -62,9 +19,12 @@ export async function generateMetadata({
     ? `${proj.name}${scoreLabel ? ` · AI Scored ${scoreLabel}` : ""} — Right or Wrong? · nearstarter`
     : "Judge the AI Judge: Right or Wrong? · nearstarter";
 
+  const tier = proj?.aiJudgement?.verdictTier;
   const description = proj?.name
-    ? `Watch ${proj.name} on nearstarter and vote whether the AI Judge got it Right or Wrong.`
+    ? `${trackName ? `${trackName} · ` : ""}${tier ? `${tier}. ` : ""}Watch ${proj.name} on nearstarter and vote whether the AI Judge got it Right or Wrong.`
     : "Watch NEAR Hackathon demos like TikTok and vote whether the AI Judge got each ship Right or Wrong.";
+
+  const ogImageUrl = `https://nearstarter.online/og/${encodeURIComponent(decoded)}.png`;
 
   return {
     title,
@@ -75,7 +35,7 @@ export async function generateMetadata({
       url: `https://nearstarter.online/p/${encodeURIComponent(decoded)}`,
       images: [
         {
-          url: "/og-card.png",
+          url: ogImageUrl,
           width: 1200,
           height: 630,
           alt: title,
@@ -86,7 +46,7 @@ export async function generateMetadata({
       card: "summary_large_image",
       title,
       description,
-      images: ["/og-card.png"],
+      images: [ogImageUrl],
     },
   };
 }

@@ -62,9 +62,12 @@ func Rank(candidates []store.Project, signals *store.UserSignalSummary, opts Ran
 
 	for i := range candidates {
 		p := candidates[i]
+		if v, ok := signals.VotedProjectIDs[p.ID]; ok {
+			p.UserVerdict = v
+		}
 		if opts.PinProjectID != "" && (p.ID == opts.PinProjectID || p.Slug == opts.PinProjectID) {
 			cp := p
-			cp.FYPReason = "Shared project"
+			cp.FYPReason = "Selected project"
 			cp.FYPScore = 100
 			pinned = &cp
 			continue
@@ -74,11 +77,6 @@ func Rank(candidates []store.Project, signals *store.UserSignalSummary, opts Ran
 		}
 		if opts.Mode == "disputed" && p.HumanIncorrectCount == 0 {
 			continue
-		}
-
-		// Attach viewer's existing verdict if voted
-		if v, ok := signals.VotedProjectIDs[p.ID]; ok {
-			p.UserVerdict = v
 		}
 
 		// 1. Personal Track Affinity (-1..+1 -> scaled -18..+28)

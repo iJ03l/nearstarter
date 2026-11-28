@@ -35,7 +35,7 @@ export function TracksView({
             13 NEAR Hackathon Tracks · $250,000 Pool
           </h1>
           <p className="mt-1 text-[13.5px] font-semibold text-[#9EB3BF]">
-            Every demo is scored against these official NEAR Hackathon criteria from loops.house — vote on whether the AI got each ship Right or Wrong.
+            Every demo is auto-categorized from its submission and repo (Loops.house public pages do not publish track tags per project) and scored against these official NEAR Hackathon criteria.
           </p>
 
           {/* Grand Prize Banner */}
