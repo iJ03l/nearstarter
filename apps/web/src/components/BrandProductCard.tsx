@@ -10,7 +10,7 @@ import {
   Play,
   Scale,
   CheckCircle2,
-  Trophy,
+  Users,
 } from "lucide-react";
 import type { UserProfile } from "@/lib/types";
 import {
@@ -25,12 +25,12 @@ interface BrandProductCardProps {
   profile: UserProfile | null;
   onProfileUpdated: (profile: UserProfile) => void;
   onStartWatching: () => void;
-  onOpenLeading: () => void;
+  onOpenCommunity: () => void;
 }
 
 /**
  * High-craft Brand & Product Showcase Card (Card #0 at the top of the TikTok FYP).
- * Introduces nearstarter, displays the visitor's auto-generated 64-char hex NEAR account
+ * Introduces nearstarter, displays the visitor's 64-char hex NEAR account
  * with instant inline rename, and ensures zero video plays until the viewer scrolls into Reel #1.
  */
 export function BrandProductCard({
@@ -38,7 +38,7 @@ export function BrandProductCard({
   profile,
   onProfileUpdated,
   onStartWatching,
-  onOpenLeading,
+  onOpenCommunity,
 }: BrandProductCardProps) {
   const [identity, setIdentity] = useState<{ userId: string; handle: string }>({
     userId: "",
@@ -227,11 +227,11 @@ export function BrandProductCard({
             <span>Swipe up to watch</span>
             <button
               type="button"
-              onClick={onOpenLeading}
+              onClick={onOpenCommunity}
               className="inline-flex items-center gap-1 font-extrabold text-[#FFC800] hover:underline"
             >
-              <Trophy className="size-3" />
-              Watch Leading
+              <Users className="size-3" />
+              Watch Community
             </button>
           </div>
         </div>

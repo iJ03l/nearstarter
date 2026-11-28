@@ -62,6 +62,7 @@ func (a *API) registerRoutes() {
 	a.mux.HandleFunc("GET /health", a.handleHealth)
 	a.mux.HandleFunc("GET /api/health", a.handleHealth)
 	a.mux.HandleFunc("GET /api/feed", a.handleFeed)
+	a.mux.HandleFunc("GET /api/community", a.handleLeading)
 	a.mux.HandleFunc("GET /api/leading", a.handleLeading)
 	a.mux.HandleFunc("GET /api/tracks", a.handleTracks)
 	a.mux.HandleFunc("GET /api/rubric", a.handleRubric)
@@ -141,7 +142,7 @@ func (a *API) handleRubric(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// handleFeed serves the TikTok-style AI Judge feed for FYP, Leading, and Disputed tabs.
+// handleFeed serves the TikTok-style AI Judge feed for FYP, Community (human-only), and Disputed tabs.
 // Each returned project includes its pre-saved AI Judge verdict and resolved media.
 func (a *API) handleFeed(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
@@ -164,10 +165,10 @@ func (a *API) handleFeed(w http.ResponseWriter, r *http.Request) {
 	offset := parseIntParam(q.Get("offset"), 0, 0, 10000)
 	pinSlug := strings.TrimSpace(q.Get("pin"))
 
-	if mode == "leading" {
+	if mode == "community" || mode == "leading" {
 		sortBy := q.Get("sort")
 		if sortBy == "" {
-			sortBy = "composite"
+			sortBy = "community"
 		}
 		entries, totalRanked, err := a.store.GetLeaderboard(ctx, sortBy, trackSlug, userID, limit, offset)
 		if err != nil {
@@ -178,7 +179,7 @@ func (a *API) handleFeed(w http.ResponseWriter, r *http.Request) {
 		var wg sync.WaitGroup
 		for i := range entries {
 			ranked[i] = entries[i].Project
-			ranked[i].FYPReason = "Leading #" + strconv.Itoa(entries[i].Rank)
+			ranked[i].FYPReason = "Community #" + strconv.Itoa(entries[i].Rank)
 			wg.Add(1)
 			go func(idx int) {
 				defer wg.Done()

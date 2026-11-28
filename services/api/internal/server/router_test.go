@@ -117,7 +117,23 @@ func TestUploadedAIJudgeNoServerJudgingAndHexAccountWorkflow(t *testing.T) {
 		t.Fatalf("upload failed: %d %s", recUp.Code, recUp.Body.String())
 	}
 
-	// 3. User A & User B both receive the exact cached uploaded AI verdict
+	// 3. Before human votes/comments/likes, Community feed MUST be empty (AI score alone never ranks here)
+	reqPreComm := httptest.NewRequest(http.MethodGet, "/api/feed?mode=community&limit=5", nil)
+	reqPreComm.Header.Set("X-User-Id", hexUserA)
+	recPreComm := httptest.NewRecorder()
+	api.ServeHTTP(recPreComm, reqPreComm)
+	if recPreComm.Code != http.StatusOK {
+		t.Fatalf("community pre-check failed: %d", recPreComm.Code)
+	}
+	var preComm struct {
+		Items []store.Project `json:"items"`
+	}
+	_ = json.Unmarshal(recPreComm.Body.Bytes(), &preComm)
+	if len(preComm.Items) != 0 {
+		t.Fatalf("expected 0 items in community feed before human activity, got %d", len(preComm.Items))
+	}
+
+	// 4. User A & User B both receive the exact cached uploaded AI verdict
 	reqA := httptest.NewRequest(http.MethodGet, "/api/projects/sphinx-privacy", nil)
 	reqA.Header.Set("X-User-Id", hexUserA)
 	recA := httptest.NewRecorder()
@@ -130,7 +146,7 @@ func TestUploadedAIJudgeNoServerJudgingAndHexAccountWorkflow(t *testing.T) {
 		t.Fatalf("expected cached uploaded AI judgement, got %+v", respA.Project.AIJudgement)
 	}
 
-	// 4. Visitor with 64-char hex NEAR account gets shortened hex handle by default & can rename it
+	// 5. Visitor with 64-char hex NEAR account gets shortened hex handle by default & can rename it
 	reqProf := httptest.NewRequest(http.MethodGet, "/api/profile", nil)
 	reqProf.Header.Set("X-User-Id", hexUserA)
 	recProf := httptest.NewRecorder()
@@ -152,7 +168,7 @@ func TestUploadedAIJudgeNoServerJudgingAndHexAccountWorkflow(t *testing.T) {
 		t.Fatalf("rename failed: %d", recRen.Code)
 	}
 
-	// 5. Human votes AI Right & posts TikTok comment + like
+	// 6. Human votes AI Right & posts TikTok comment + like
 	reqV := httptest.NewRequest(http.MethodPost, "/api/projects/sphinx-privacy/verdict", bytes.NewBufferString(`{"verdict":"correct","handle":"joel.near"}`))
 	reqV.Header.Set("X-User-Id", hexUserA)
 	recV := httptest.NewRecorder()
@@ -181,7 +197,20 @@ func TestUploadedAIJudgeNoServerJudgingAndHexAccountWorkflow(t *testing.T) {
 		t.Fatalf("like failed: %d", recLike.Code)
 	}
 
-	// 6. Unicode display name sent via ASCII-safe X-User-Handle-Uri header works cleanly
+	// 7. After human activity on sphinx-privacy, Community feed returns ONLY sphinx-privacy (1 item)
+	reqPostComm := httptest.NewRequest(http.MethodGet, "/api/feed?mode=community&limit=5", nil)
+	reqPostComm.Header.Set("X-User-Id", hexUserA)
+	recPostComm := httptest.NewRecorder()
+	api.ServeHTTP(recPostComm, reqPostComm)
+	var postComm struct {
+		Items []store.Project `json:"items"`
+	}
+	_ = json.Unmarshal(recPostComm.Body.Bytes(), &postComm)
+	if len(postComm.Items) != 1 || postComm.Items[0].Slug != "sphinx-privacy" {
+		t.Fatalf("expected only human-engaged sphinx-privacy in community feed, got %+v", postComm.Items)
+	}
+
+	// 8. Unicode display name sent via ASCII-safe X-User-Handle-Uri header works cleanly
 	reqUni := httptest.NewRequest(http.MethodGet, "/api/profile", nil)
 	reqUni.Header.Set("X-User-Id", hexUserB)
 	reqUni.Header.Set("X-User-Handle", "joel.near")
@@ -199,8 +228,8 @@ func TestUploadedAIJudgeNoServerJudgingAndHexAccountWorkflow(t *testing.T) {
 		t.Fatalf("expected decoded handle 'joel✨.near', got %q", respUni.Profile.Handle)
 	}
 
-	// 7. Feed (fyp & leading) & Leading endpoints all return 200
-	for _, ep := range []string{"/api/feed?limit=5", "/api/feed?mode=leading&limit=5", "/api/leading?sort=composite"} {
+	// 9. Feed (fyp & community) & Community endpoints all return 200
+	for _, ep := range []string{"/api/feed?limit=5", "/api/feed?mode=community&limit=5", "/api/community"} {
 		req := httptest.NewRequest(http.MethodGet, ep, nil)
 		req.Header.Set("X-User-Id", hexUserA)
 		rec := httptest.NewRecorder()

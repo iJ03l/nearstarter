@@ -835,16 +835,27 @@ func (s *SQLiteStore) GetLeaderboard(ctx context.Context, sortBy, trackSlug, use
 		offset = 0
 	}
 
+	const likesSubquery = `COALESCE((SELECT SUM(c.likes_count) FROM comments c WHERE c.project_id = p.id), 0)`
+	const hasHumanActivity = `(p.human_correct_count > 0 OR p.human_incorrect_count > 0 OR p.comments_count > 0 OR p.shares_count > 0 OR EXISTS (SELECT 1 FROM comments c WHERE c.project_id = p.id AND c.likes_count > 0))`
+
 	where := `WHERE 1=1`
 	var args []any
 	if trackSlug != "" && trackSlug != "all" {
 		where += ` AND (p.primary_track = ? OR p.tracks_json LIKE ?)`
 		args = append(args, trackSlug, "%"+trackSlug+"%")
 	}
-	if sortBy == "disputed" {
+	switch sortBy {
+	case "disputed":
 		where += ` AND p.human_incorrect_count > 0`
-	} else if sortBy == "ai" || sortBy == "composite" || sortBy == "" {
+	case "human":
+		where += ` AND (p.human_correct_count + p.human_incorrect_count) > 0`
+	case "discussed":
+		where += ` AND (p.comments_count > 0 OR EXISTS (SELECT 1 FROM comments c WHERE c.project_id = p.id AND c.likes_count > 0))`
+	case "ai":
 		where += ` AND p.ai_score IS NOT NULL`
+	default:
+		// Strictly human-influenced ranking: requires real votes, comments, comment likes, or shares.
+		where += ` AND ` + hasHumanActivity
 	}
 
 	var total int
@@ -852,28 +863,30 @@ func (s *SQLiteStore) GetLeaderboard(ctx context.Context, sortBy, trackSlug, use
 		return nil, 0, err
 	}
 
-	// Composite score blends AI Judge Score (65%) + Bayesian human validation (35%) + discussion bonus.
-	// If humans strongly disagree with a high AI score, the project drops in "Human Verified" and surges in "Disputed".
-	orderExpr := `(
-		COALESCE(p.ai_score, 0) * 0.65 +
-		((CAST(p.human_correct_count AS REAL) + 2.0) / (CAST(p.human_correct_count + p.human_incorrect_count AS REAL) + 3.0)) * 35.0 +
-		MIN(p.comments_count, 20) * 0.25
-	) DESC, COALESCE(p.ai_score, 0) DESC`
+	// Default Community ranking: pure human signals ONLY (agreements, disagreements, comments, comment likes, shares).
+	humanActivityExpr := `(
+		p.human_correct_count * 4.0 +
+		p.human_incorrect_count * 4.0 +
+		p.comments_count * 5.0 +
+		` + likesSubquery + ` * 3.0 +
+		p.shares_count * 2.0
+	)`
+	orderExpr := humanActivityExpr + ` DESC, (p.human_correct_count + p.human_incorrect_count) DESC, p.comments_count DESC, p.submitted_at DESC`
 
 	switch sortBy {
 	case "ai":
 		orderExpr = `COALESCE(p.ai_score, -1) DESC, p.human_correct_count DESC`
 	case "human":
-		orderExpr = `(p.human_correct_count - p.human_incorrect_count) DESC, p.human_correct_count DESC, COALESCE(p.ai_score, 0) DESC`
+		orderExpr = `(p.human_correct_count - p.human_incorrect_count) DESC, p.human_correct_count DESC, p.comments_count DESC`
 	case "disputed":
 		orderExpr = `p.human_incorrect_count DESC, (CAST(p.human_incorrect_count AS REAL) / MAX(1, p.human_correct_count + p.human_incorrect_count)) DESC`
 	case "discussed":
-		orderExpr = `p.comments_count DESC, (p.human_correct_count + p.human_incorrect_count) DESC, COALESCE(p.ai_score, 0) DESC`
+		orderExpr = `(p.comments_count * 5 + ` + likesSubquery + ` * 3) DESC, (p.human_correct_count + p.human_incorrect_count) DESC`
 	}
 
 	qArgs := append(append([]any{}, args...), limit, offset)
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT `+projectSelectCols+`
+		SELECT `+projectSelectCols+`, `+humanActivityExpr+` AS human_rank_score
 		FROM projects p `+where+`
 		ORDER BY `+orderExpr+`
 		LIMIT ? OFFSET ?
@@ -886,10 +899,33 @@ func (s *SQLiteStore) GetLeaderboard(ctx context.Context, sortBy, trackSlug, use
 	var entries []LeaderboardEntry
 	rank := offset + 1
 	for rows.Next() {
-		p, err := scanProject(rows)
-		if err != nil {
+		var p Project
+		var shotsJSON, linksJSON, teamJSON, bountiesJSON, tracksJSON string
+		var isWin, enr int
+		var aiScore sql.NullFloat64
+		var humanScore float64
+		if err := rows.Scan(
+			&p.ID, &p.Slug, &p.Name, &p.Tagline, &p.Pitch, &p.Description, &p.LogoURL,
+			&shotsJSON, &p.RepoURL, &p.DemoURL, &p.VideoURL,
+			&linksJSON, &teamJSON, &bountiesJSON, &p.PrimaryTrack, &tracksJSON,
+			&p.EventSlug, &p.EventName, &p.LoopsURL, &isWin, &enr, &p.SubmittedAt,
+			&aiScore, &p.HumanCorrectCount, &p.HumanIncorrectCount,
+			&p.CommentsCount, &p.ImpressionsCount, &p.TotalWatchMS, &p.SharesCount,
+			&humanScore,
+		); err != nil {
 			return nil, 0, err
 		}
+		p.IsWinner = isWin == 1
+		p.Enriched = enr == 1
+		if aiScore.Valid {
+			v := aiScore.Float64
+			p.AIScore = &v
+		}
+		_ = json.Unmarshal([]byte(shotsJSON), &p.ScreenshotURLs)
+		_ = json.Unmarshal([]byte(linksJSON), &p.Links)
+		_ = json.Unmarshal([]byte(teamJSON), &p.Team)
+		_ = json.Unmarshal([]byte(bountiesJSON), &p.WonBounties)
+		_ = json.Unmarshal([]byte(tracksJSON), &p.Tracks)
 
 		totalVotes := p.HumanCorrectCount + p.HumanIncorrectCount
 		approval := 0.0
@@ -898,17 +934,11 @@ func (s *SQLiteStore) GetLeaderboard(ctx context.Context, sortBy, trackSlug, use
 			approval = (float64(p.HumanCorrectCount) / float64(totalVotes)) * 100.0
 			dispute = (float64(p.HumanIncorrectCount) / float64(totalVotes)) * 100.0
 		}
-		aiVal := 0.0
-		if p.AIScore != nil {
-			aiVal = *p.AIScore
-		}
-		bayesApproval := (float64(p.HumanCorrectCount) + 2.0) / (float64(totalVotes) + 3.0)
-		composite := aiVal*0.65 + bayesApproval*35.0 + math.Min(float64(p.CommentsCount), 20)*0.25
 
 		entries = append(entries, LeaderboardEntry{
 			Rank:           rank,
 			Project:        p,
-			CompositeScore: math.Round(composite*10) / 10,
+			CompositeScore: math.Round(humanScore*10) / 10,
 			HumanApproval:  math.Round(approval*10) / 10,
 			DisputeRate:    math.Round(dispute*10) / 10,
 			TotalVotes:     totalVotes,

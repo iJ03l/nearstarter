@@ -101,7 +101,7 @@ async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export async function fetchFeed(params: {
-  mode?: "fyp" | "leading" | "disputed";
+  mode?: "fyp" | "community" | "disputed";
   track?: string;
   limit?: number;
   offset?: number;
