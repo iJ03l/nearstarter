@@ -199,8 +199,8 @@ func TestUploadedAIJudgeNoServerJudgingAndHexAccountWorkflow(t *testing.T) {
 		t.Fatalf("expected decoded handle 'joel✨.near', got %q", respUni.Profile.Handle)
 	}
 
-	// 7. Feed & Leading endpoints both return 200
-	for _, ep := range []string{"/api/feed?limit=5", "/api/leading?sort=composite"} {
+	// 7. Feed (fyp & leading) & Leading endpoints all return 200
+	for _, ep := range []string{"/api/feed?limit=5", "/api/feed?mode=leading&limit=5", "/api/leading?sort=composite"} {
 		req := httptest.NewRequest(http.MethodGet, ep, nil)
 		req.Header.Set("X-User-Id", hexUserA)
 		rec := httptest.NewRecorder()

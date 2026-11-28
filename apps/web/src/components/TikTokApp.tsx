@@ -34,7 +34,6 @@ import { BrandProductCard } from "./BrandProductCard";
 import { ProjectReelCard } from "./ProjectReelCard";
 import { CommentsDrawer } from "./CommentsDrawer";
 import { RubricDrawer } from "./RubricDrawer";
-import { LeadingView } from "./LeadingView";
 import { TracksView } from "./TracksView";
 import { ProfileView } from "./ProfileView";
 import { SearchOverlay } from "./SearchOverlay";
@@ -137,7 +136,8 @@ export function TikTokApp({ initialPinSlug = "" }: { initialPinSlug?: string }) 
       .catch(() => {});
   }, []);
 
-  const feedMode: "fyp" | "disputed" = activeTab === "disputed" ? "disputed" : "fyp";
+  const feedMode: "fyp" | "leading" | "disputed" =
+    activeTab === "leading" ? "leading" : activeTab === "disputed" ? "disputed" : "fyp";
 
   // Initial feed load whenever mode, track filter, or pinned project changes
   const loadInitialFeed = useCallback(async () => {
@@ -150,6 +150,7 @@ export function TikTokApp({ initialPinSlug = "" }: { initialPinSlug?: string }) 
         mode: feedMode,
         track: selectedTrack,
         limit: 8,
+        offset: feedMode === "leading" ? 0 : undefined,
         pin: pinSlug || undefined,
       });
       setFeed(res.items);
@@ -159,28 +160,29 @@ export function TikTokApp({ initialPinSlug = "" }: { initialPinSlug?: string }) 
         scrollRef.current.scrollTo({ top: 0, behavior: "instant" as ScrollBehavior });
       }
     } catch (err) {
-      setFeedError(err instanceof Error ? err.message : "Failed to load AI Judge FYP");
+      setFeedError(err instanceof Error ? err.message : "Failed to load feed");
     } finally {
       setLoadingFeed(false);
     }
   }, [feedMode, selectedTrack, pinSlug]);
 
   useEffect(() => {
-    if (activeTab === "fyp" || activeTab === "disputed") {
+    if (activeTab === "fyp" || activeTab === "leading" || activeTab === "disputed") {
       void loadInitialFeed();
     }
   }, [activeTab, loadInitialFeed]);
 
-  // Load more personalized FYP projects as viewer approaches end of feed
+  // Load more projects as viewer approaches end of feed
   const loadMoreFeed = useCallback(async () => {
     if (loadingMore || !hasMore || feed.length === 0) return;
     setLoadingMore(true);
     try {
-      const exclude = feed.map((p) => p.id);
+      const exclude = feedMode === "leading" ? undefined : feed.map((p) => p.id);
       const res = await fetchFeed({
         mode: feedMode,
         track: selectedTrack,
         limit: 8,
+        offset: feedMode === "leading" ? feed.length : undefined,
         exclude,
       });
       if (res.items.length === 0) {
@@ -202,7 +204,11 @@ export function TikTokApp({ initialPinSlug = "" }: { initialPinSlug?: string }) 
 
   // Prefetch next batch when within 3 reels of bottom
   useEffect(() => {
-    if ((activeTab === "fyp" || activeTab === "disputed") && feed.length > 0 && activeIndex >= totalReels - 3) {
+    if (
+      (activeTab === "fyp" || activeTab === "leading" || activeTab === "disputed") &&
+      feed.length > 0 &&
+      activeIndex >= totalReels - 3
+    ) {
       void loadMoreFeed();
     }
   }, [activeIndex, totalReels, feed.length, activeTab, loadMoreFeed]);
@@ -224,7 +230,7 @@ export function TikTokApp({ initialPinSlug = "" }: { initialPinSlug?: string }) 
 
   // Bulletproof single-active-reel detection: IntersectionObserver + rAF scroll position sync
   useEffect(() => {
-    if (activeTab !== "fyp" && activeTab !== "disputed") return;
+    if (activeTab !== "fyp" && activeTab !== "leading" && activeTab !== "disputed") return;
     const root = scrollRef.current;
     if (!root || totalReels === 0 || loadingFeed) return;
 
@@ -272,7 +278,7 @@ export function TikTokApp({ initialPinSlug = "" }: { initialPinSlug?: string }) 
 
   // Record impression + start dwell timer whenever activeIndex changes
   useEffect(() => {
-    if (activeTab !== "fyp" && activeTab !== "disputed") {
+    if (activeTab !== "fyp" && activeTab !== "leading" && activeTab !== "disputed") {
       flushWatchSignal();
       return;
     }
@@ -338,7 +344,7 @@ export function TikTokApp({ initialPinSlug = "" }: { initialPinSlug?: string }) 
         setSearchOpen(false);
         return;
       }
-      if (activeTab !== "fyp" && activeTab !== "disputed") return;
+      if (activeTab !== "fyp" && activeTab !== "leading" && activeTab !== "disputed") return;
 
       if (e.key === "ArrowDown" || e.key.toLowerCase() === "j") {
         e.preventDefault();
@@ -413,7 +419,7 @@ export function TikTokApp({ initialPinSlug = "" }: { initialPinSlug?: string }) 
       if (navigator.clipboard) {
         void navigator.clipboard.writeText(shareUrl);
       }
-      showToast(`Link copied — ask X if the AI got ${project.name} Right or Wrong!`);
+      showToast(`Link copied! Ask X if the AI got ${project.name} Right or Wrong.`);
     },
     [showToast],
   );
@@ -446,7 +452,7 @@ export function TikTokApp({ initialPinSlug = "" }: { initialPinSlug?: string }) 
   const activeTrackMeta = activeProject
     ? trackBySlug.get(activeProject.primaryTrack) ?? FALLBACK_TRACK
     : FALLBACK_TRACK;
-  const isFeedView = activeTab === "fyp" || activeTab === "disputed";
+  const isFeedView = activeTab === "fyp" || activeTab === "leading" || activeTab === "disputed";
 
   return (
     <div className="relative flex h-dvh w-screen overflow-hidden bg-[#0E171D] text-[#F3F8FA]">
@@ -490,11 +496,11 @@ export function TikTokApp({ initialPinSlug = "" }: { initialPinSlug?: string }) 
         <nav className="flex-1 space-y-1.5 px-2.5 lg:px-3" aria-label="Main navigation">
           {(
             [
-              { id: "fyp", label: "For You", sub: "AI Judge FYP", icon: Sparkles, accent: "#58CC02" },
-              { id: "leading", label: "Leading", sub: "Leaderboard", icon: Trophy, accent: "#FFC800" },
-              { id: "disputed", label: "Disputed", sub: "Humans vs AI", icon: Flame, accent: "#FF4B4B" },
-              { id: "tracks", label: "Tracks", sub: "13 NEAR Tracks", icon: Compass, accent: "#1CB0F6" },
-              { id: "profile", label: "Profile", sub: "Streak & XP", icon: User, accent: "#CE82FF" },
+              { id: "fyp", label: "For You", icon: Sparkles, accent: "#58CC02" },
+              { id: "leading", label: "Leading", icon: Trophy, accent: "#FFC800" },
+              { id: "disputed", label: "Disputed", icon: Flame, accent: "#FF4B4B" },
+              { id: "tracks", label: "Tracks", icon: Compass, accent: "#1CB0F6" },
+              { id: "profile", label: "Profile", icon: User, accent: "#CE82FF" },
             ] as const
           ).map((item) => {
             const Icon = item.icon;
@@ -504,7 +510,7 @@ export function TikTokApp({ initialPinSlug = "" }: { initialPinSlug?: string }) 
                 key={item.id}
                 type="button"
                 onClick={() => {
-                  if (item.id === "fyp") setPinSlug("");
+                  if (item.id === "fyp" || item.id === "leading") setPinSlug("");
                   setActiveTab(item.id);
                 }}
                 className={`group flex w-full items-center justify-center gap-3.5 rounded-2xl border-2 px-3 py-3 transition lg:justify-start ${
@@ -548,7 +554,7 @@ export function TikTokApp({ initialPinSlug = "" }: { initialPinSlug?: string }) 
             </p>
           </button>
           <p className="mt-2.5 text-center text-[10.5px] font-bold text-[#6F8795]">
-            loops.house · {totalProjects.toLocaleString()} NEAR ships
+            {totalProjects.toLocaleString()} NEAR Hackathon ships
           </p>
         </div>
       </aside>
@@ -573,12 +579,15 @@ export function TikTokApp({ initialPinSlug = "" }: { initialPinSlug?: string }) 
             )}
           </button>
 
-          {/* Center TikTok Top Tab Switcher: Leading | AI Judge FYP */}
+          {/* Center TikTok Top Tab Switcher: Leading | For You */}
           <div className="pointer-events-auto inline-flex items-center gap-0.5 rounded-full border border-white/15 bg-black/50 p-0.5 shadow-xl backdrop-blur-md sm:gap-1 sm:border-2 sm:border-[#2A3E49] sm:bg-[#0E171D]/85 sm:p-1">
             <button
               type="button"
-              onClick={() => setActiveTab("leading")}
-              className={`rounded-full px-2.5 py-1 font-display text-[12.5px] font-bold transition sm:px-3.5 sm:py-1.5 sm:text-[13.5px] ${
+              onClick={() => {
+                setPinSlug("");
+                setActiveTab("leading");
+              }}
+              className={`rounded-full px-3 py-1 font-display text-[12.5px] font-bold transition sm:px-3.5 sm:py-1.5 sm:text-[13.5px] ${
                 activeTab === "leading"
                   ? "bg-[#FFC800] text-[#291E00] shadow"
                   : "text-[#D0E0E9] hover:text-white"
@@ -592,14 +601,13 @@ export function TikTokApp({ initialPinSlug = "" }: { initialPinSlug?: string }) 
                 setPinSlug("");
                 setActiveTab("fyp");
               }}
-              className={`rounded-full px-2.5 py-1 font-display text-[12.5px] font-bold transition sm:px-3.5 sm:py-1.5 sm:text-[13.5px] ${
+              className={`rounded-full px-3 py-1 font-display text-[12.5px] font-bold transition sm:px-3.5 sm:py-1.5 sm:text-[13.5px] ${
                 activeTab === "fyp"
                   ? "bg-[#58CC02] text-[#0B1C04] shadow"
                   : "text-[#D0E0E9] hover:text-white"
               }`}
             >
-              <span className="sm:hidden">✨ FYP</span>
-              <span className="hidden sm:inline">✨ AI Judge FYP</span>
+              ✨ For You
             </button>
             {selectedTrack !== "all" && isFeedView && (
               <button
@@ -633,10 +641,10 @@ export function TikTokApp({ initialPinSlug = "" }: { initialPinSlug?: string }) 
                 <NearstarterMascot size={68} mood="thinking" className="animate-bounce" />
                 <div>
                   <p className="font-display text-[22px] font-bold text-white">
-                    Warming up the AI Judge FYP...
+                    {activeTab === "leading" ? "Loading Leading demos..." : "Loading demos..."}
                   </p>
                   <p className="mt-1 text-[13px] font-semibold text-[#9EB3BF]">
-                    Ranking {totalProjects.toLocaleString()} NEAR Hackathon projects against official loops.house criteria
+                    {totalProjects.toLocaleString()} NEAR Hackathon ships ready to judge
                   </p>
                 </div>
               </div>
@@ -651,7 +659,7 @@ export function TikTokApp({ initialPinSlug = "" }: { initialPinSlug?: string }) 
                   onClick={() => void loadInitialFeed()}
                   className="btn-duo btn-duo-green h-11 px-6 text-[14px]"
                 >
-                  Retry FYP
+                  Retry
                 </button>
               </div>
             ) : feed.length === 0 ? (
@@ -659,13 +667,13 @@ export function TikTokApp({ initialPinSlug = "" }: { initialPinSlug?: string }) 
                 <NearstarterMascot size={60} mood="thinking" />
                 <p className="font-display text-[22px] font-bold text-white">
                   {activeTab === "disputed"
-                    ? "No disputed AI verdicts yet!"
-                    : "No projects match this filter"}
+                    ? "No disputed AI verdicts yet"
+                    : "No projects match this track"}
                 </p>
                 <p className="max-w-sm text-[13px] font-semibold text-[#9EB3BF]">
                   {activeTab === "disputed"
-                    ? "Scroll the AI Judge FYP and tap ✗ AI Wrong whenever you catch an unfair score — disputed ships show up right here!"
-                    : "Try switching back to All 13 Tracks."}
+                    ? "Tap ✗ AI Wrong on any demo where you disagree with the score — disputed projects appear here."
+                    : "Try switching back to All Tracks."}
                 </p>
                 <button
                   type="button"
@@ -675,7 +683,7 @@ export function TikTokApp({ initialPinSlug = "" }: { initialPinSlug?: string }) 
                   }}
                   className="btn-duo btn-duo-green h-11 px-6 text-[14px]"
                 >
-                  Back to AI Judge FYP
+                  Back to For You
                 </button>
               </div>
             ) : (
@@ -726,6 +734,7 @@ export function TikTokApp({ initialPinSlug = "" }: { initialPinSlug?: string }) 
                           muted={muted}
                           onToggleMute={() => setMuted((m) => !m)}
                           voting={Boolean(votingMap[project.id])}
+                          rankBadge={activeTab === "leading" ? `#${index + 1}` : undefined}
                           xpPop={
                             xpPop && xpPop.projectId === project.id
                               ? { key: xpPop.key, label: xpPop.label }
@@ -743,7 +752,7 @@ export function TikTokApp({ initialPinSlug = "" }: { initialPinSlug?: string }) 
                   {loadingMore && (
                     <div className="flex h-24 snap-start items-center justify-center gap-2 text-[13px] font-extrabold text-[#9EB3BF]">
                       <Sparkles className="size-4 animate-spin text-[#58CC02]" />
-                      <span>Ranking more NEAR Hackathon ships...</span>
+                      <span>Loading more demos...</span>
                     </div>
                   )}
                 </div>
@@ -775,16 +784,6 @@ export function TikTokApp({ initialPinSlug = "" }: { initialPinSlug?: string }) 
               </>
             )}
           </div>
-        )}
-
-        {activeTab === "leading" && (
-          <LeadingView
-            tracks={tracks}
-            trackStats={trackStats}
-            selectedTrack={selectedTrack}
-            onSelectTrack={setSelectedTrack}
-            onJumpToProject={handleJumpToProject}
-          />
         )}
 
         {activeTab === "tracks" && (
@@ -848,7 +847,10 @@ export function TikTokApp({ initialPinSlug = "" }: { initialPinSlug?: string }) 
 
         <button
           type="button"
-          onClick={() => setActiveTab("leading")}
+          onClick={() => {
+            setPinSlug("");
+            setActiveTab("leading");
+          }}
           className={`flex flex-1 flex-col items-center gap-0.5 py-1 ${
             activeTab === "leading" ? "text-[#FFC800]" : "text-[#9EB3BF]"
           }`}

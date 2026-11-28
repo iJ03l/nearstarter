@@ -141,8 +141,8 @@ func (a *API) handleRubric(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// handleFeed serves the TikTok-style AI Judge For-You-Page (FYP) feed.
-// Each returned project is hydrated with its 1 canonical cached AI Judge verdict.
+// handleFeed serves the TikTok-style AI Judge feed for FYP, Leading, and Disputed tabs.
+// Each returned project includes its pre-saved AI Judge verdict and resolved media.
 func (a *API) handleFeed(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	userID := getUserID(r)
@@ -161,7 +161,45 @@ func (a *API) handleFeed(w http.ResponseWriter, r *http.Request) {
 		sessionSeed = time.Now().UTC().Format("2006-01-02")
 	}
 	limit := parseIntParam(q.Get("limit"), 8, 1, 20)
+	offset := parseIntParam(q.Get("offset"), 0, 0, 10000)
 	pinSlug := strings.TrimSpace(q.Get("pin"))
+
+	if mode == "leading" {
+		sortBy := q.Get("sort")
+		if sortBy == "" {
+			sortBy = "composite"
+		}
+		entries, totalRanked, err := a.store.GetLeaderboard(ctx, sortBy, trackSlug, userID, limit, offset)
+		if err != nil {
+			writeErr(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		ranked := make([]store.Project, len(entries))
+		var wg sync.WaitGroup
+		for i := range entries {
+			ranked[i] = entries[i].Project
+			ranked[i].FYPReason = "Leading #" + strconv.Itoa(entries[i].Rank)
+			wg.Add(1)
+			go func(idx int) {
+				defer wg.Done()
+				mCtx, cancel := context.WithTimeout(ctx, 3500*time.Millisecond)
+				defer cancel()
+				ranked[idx].Media = a.media.ResolveOrCached(mCtx, &ranked[idx])
+			}(i)
+		}
+		wg.Wait()
+
+		totalProjects, _ := a.store.CountProjects(ctx)
+		writeJSON(w, http.StatusOK, map[string]any{
+			"items":         ranked,
+			"mode":          mode,
+			"track":         trackSlug,
+			"totalProjects": totalProjects,
+			"totalRanked":   totalRanked,
+			"hasMore":       offset+len(ranked) < totalRanked,
+		})
+		return
+	}
 
 	exclude := make(map[string]bool)
 	if rawEx := strings.TrimSpace(q.Get("exclude")); rawEx != "" {
@@ -206,7 +244,7 @@ func (a *API) handleFeed(w http.ResponseWriter, r *http.Request) {
 		PinProjectID: pinSlug,
 	})
 
-	// Concurrently hydrate ONLY pre-uploaded AI verdicts (zero server-side judging!) AND playable X video/iframe media
+	// Concurrently hydrate ONLY pre-saved AI verdicts AND playable X video/iframe media
 	var wg sync.WaitGroup
 	for i := range ranked {
 		wg.Add(2)

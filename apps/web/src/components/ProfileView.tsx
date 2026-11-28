@@ -95,12 +95,12 @@ export function ProfileView({ onJumpToProject, onProfileUpdated }: ProfileViewPr
               {hexAccount && (
                 <div className="mt-2 flex flex-wrap items-center gap-2">
                   <span className="inline-flex items-center gap-1 rounded-lg border border-[#58CC02]/35 bg-[#58CC02]/10 px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-[#89E219]">
-                    <KeyRound className="size-3" /> NEAR Hex Account
+                    <KeyRound className="size-3" /> NEAR Account
                   </span>
                   <button
                     type="button"
                     onClick={handleCopyHex}
-                    title="Click to copy your full 64-character NEAR hex implicit account"
+                    title="Click to copy your full 64-character NEAR hex account"
                     className="font-mono-code inline-flex max-w-full items-center gap-1.5 rounded-lg border border-[#2A3E49] bg-[#0E171D] px-2.5 py-0.5 text-[11px] font-bold text-[#B8CBD5] transition hover:border-[#58CC02] hover:text-white"
                   >
                     <span className="truncate max-w-[210px] sm:max-w-[360px]">{hexAccount}</span>
@@ -151,7 +151,7 @@ export function ProfileView({ onJumpToProject, onProfileUpdated }: ProfileViewPr
             </div>
             <div className="rounded-2xl border-2 border-[#20323C] bg-[#0E171D] p-3">
               <p className="flex items-center gap-1 text-[11px] font-extrabold uppercase text-[#FF4B4B]">
-                <X className="size-3.5" /> Disputed
+                <X className="size-3.5" /> AI Wrong
               </p>
               <p className="mt-1 font-display text-[24px] font-bold text-white">
                 {profile?.incorrectVotes ?? 0}
@@ -170,7 +170,7 @@ export function ProfileView({ onJumpToProject, onProfileUpdated }: ProfileViewPr
           {/* Display Name Customization */}
           <form onSubmit={handleSave} className="mt-5 border-t border-[#20323C] pt-4">
             <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#9EB3BF]">
-              Change Your Display Name (linked to your NEAR hex account)
+              Display Name
             </p>
             <div className="mt-2 flex flex-wrap items-center gap-2.5">
               <input
@@ -220,7 +220,7 @@ export function ProfileView({ onJumpToProject, onProfileUpdated }: ProfileViewPr
 
           {voted.length === 0 ? (
             <p className="mt-4 text-[13px] font-semibold text-[#9EB3BF]">
-              You haven&apos;t rated any AI Judge verdicts yet. Scroll the FYP and tap ✓ AI Right or ✗ AI Wrong!
+              Rate any demo with ✓ AI Right or ✗ AI Wrong to see your votes here.
             </p>
           ) : (
             <div className="mt-3 space-y-2">
@@ -242,9 +242,7 @@ export function ProfileView({ onJumpToProject, onProfileUpdated }: ProfileViewPr
                           p.userVerdict === "correct" ? "text-[#58CC02]" : "text-[#FF4B4B]"
                         }`}
                       >
-                        {p.userVerdict === "correct"
-                          ? "✓ You rated AI Judge Correct"
-                          : "✗ You disputed AI Judge"}
+                        {p.userVerdict === "correct" ? "✓ AI Right" : "✗ AI Wrong"}
                       </span>
                     </div>
                     <div className="flex items-center gap-2.5">

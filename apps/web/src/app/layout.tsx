@@ -3,9 +3,9 @@ import "./globals.css";
 
 export const metadata: Metadata = {
   metadataBase: new URL("https://nearstarter.online"),
-  title: "nearstarter — Was the AI Judge Right or Wrong?",
+  title: "nearstarter — Judge the AI Judge: Right or Wrong?",
   description:
-    "Watch 2,465 NEAR Hackathon demos like TikTok. Check each project's Loops.house AI Judge score and vote on whether the AI got it Right or Wrong.",
+    "Scroll 2,465 NEAR Hackathon demos like TikTok. Check each AI score and vote on whether the AI got it Right or Wrong.",
   referrer: "no-referrer",
   icons: {
     icon: [
@@ -21,13 +21,13 @@ export const metadata: Metadata = {
     siteName: "nearstarter",
     title: "nearstarter — Judge the AI Judge: Right or Wrong?",
     description:
-      "Scroll 2,465 NEAR Hackathon demos like TikTok — inspect the AI Judge score, watch playable 𝕏 demos, and vote on whether the AI got it Right or Wrong.",
+      "Scroll 2,465 NEAR Hackathon demos like TikTok. Check each AI score and vote on whether the AI got it Right or Wrong.",
     images: [
       {
         url: "/og-card.png",
         width: 1200,
         height: 630,
-        alt: "nearstarter — Scroll 2,465 NEAR Hackathon demos and vote if the AI Judge is Right or Wrong",
+        alt: "nearstarter — Scroll NEAR Hackathon demos and judge whether the AI is Right or Wrong",
       },
     ],
   },
@@ -35,7 +35,7 @@ export const metadata: Metadata = {
     card: "summary_large_image",
     title: "nearstarter — Judge the AI Judge: Right or Wrong?",
     description:
-      "Watch playable 𝕏 demos for 2,465 NEAR Hackathon ships and vote on whether the AI Judge got each project Right or Wrong.",
+      "Watch 2,465 NEAR Hackathon demos like TikTok and vote on whether the AI got each project Right or Wrong.",
     images: ["/og-card.png"],
   },
 };

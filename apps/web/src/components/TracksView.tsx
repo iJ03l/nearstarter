@@ -35,7 +35,7 @@ export function TracksView({
             13 NEAR Hackathon Tracks · $250,000 Pool
           </h1>
           <p className="mt-1 text-[13.5px] font-semibold text-[#9EB3BF]">
-            Every project in nearstarter is evaluated by 1 globally cached AI Judge using these exact verbatim criteria from loops.house/near-hackathon.
+            Every demo is scored against these official NEAR Hackathon criteria from loops.house — vote on whether the AI got each ship Right or Wrong.
           </p>
 
           {/* Grand Prize Banner */}

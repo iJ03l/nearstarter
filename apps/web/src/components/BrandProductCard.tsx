@@ -104,7 +104,7 @@ export function BrandProductCard({
               </div>
               <span className="mt-1 inline-flex items-center gap-1 rounded-full border border-[#58CC02]/35 bg-[#58CC02]/12 px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-[0.12em] text-[#89E219]">
                 <Sparkles className="size-2.5 text-[#FFC800]" />
-                nearstarter.online · NEAR Hackathon
+                NEAR Hackathon · {totalProjects.toLocaleString()} Ships
               </span>
             </div>
           </div>
@@ -114,9 +114,8 @@ export function BrandProductCard({
             Judge the <span className="text-[#58CC02]">AI Judge.</span>
           </h1>
           <p className="mt-1.5 text-[13px] font-semibold leading-snug text-[#A5BAC6] sm:mt-2 sm:text-[13.5px] sm:leading-relaxed">
-            Watch playable 𝕏 demos across all {totalProjects.toLocaleString()} NEAR Hackathon ships,
-            inspect the official Loops.house score, and decide whether the AI got it{" "}
-            <strong className="text-[#89E219]">Right</strong> or{" "}
+            Watch NEAR Hackathon demos like TikTok. Check each project&apos;s AI score and decide if
+            the AI got it <strong className="text-[#89E219]">Right</strong> or{" "}
             <strong className="text-[#FF7A7A]">Wrong</strong>.
           </p>
 
@@ -125,19 +124,19 @@ export function BrandProductCard({
             <div className="rounded-2xl border-2 border-[#20323C] bg-[#131F24]/90 p-2 sm:p-2.5">
               <Play className="size-4 text-[#58CC02]" strokeWidth={2.8} />
               <p className="mt-1 text-[11.5px] font-extrabold text-white sm:text-[12px]">
-                Playable 𝕏 Demos
+                Watch Demos
               </p>
               <p className="text-[10px] font-semibold text-[#879EA9] sm:text-[10.5px]">
-                One active reel
+                Playable 𝕏 reels
               </p>
             </div>
             <div className="rounded-2xl border-2 border-[#20323C] bg-[#131F24]/90 p-2 sm:p-2.5">
               <Scale className="size-4 text-[#1CB0F6]" strokeWidth={2.6} />
               <p className="mt-1 text-[11.5px] font-extrabold text-white sm:text-[12px]">
-                AI Score
+                Check AI Score
               </p>
               <p className="text-[10px] font-semibold text-[#879EA9] sm:text-[10.5px]">
-                Loops.house rubric
+                Rubric breakdown
               </p>
             </div>
             <div className="rounded-2xl border-2 border-[#20323C] bg-[#131F24]/90 p-2 sm:p-2.5">
@@ -146,17 +145,17 @@ export function BrandProductCard({
                 Right or Wrong
               </p>
               <p className="text-[10px] font-semibold text-[#879EA9] sm:text-[10.5px]">
-                Your vote counts
+                Crowd decides
               </p>
             </div>
           </div>
         </div>
 
-        {/* Visitor's Auto-Generated 64-Char Hex NEAR Account Card */}
+        {/* Visitor's 64-Char Hex NEAR Account Card */}
         <div className="my-2 rounded-2xl border-2 border-[#2A3E49] bg-[#131F24]/95 p-3 shadow-lg sm:my-3 sm:p-3.5">
           <div className="flex items-center justify-between gap-2">
             <span className="text-[10px] font-extrabold uppercase tracking-[0.12em] text-[#89E219]">
-              Your NEAR Hex Account
+              Your NEAR Account
             </span>
             <button
               type="button"
@@ -176,7 +175,7 @@ export function BrandProductCard({
                   {displayName}
                 </p>
                 <p className="text-[10.5px] font-semibold text-[#7A919E] sm:text-[11px]">
-                  Auto-created for this browser · change your name anytime
+                  Your hex ID · tap Name to customize
                 </p>
               </div>
               <button
@@ -225,14 +224,14 @@ export function BrandProductCard({
           </button>
 
           <div className="flex items-center justify-between px-1 text-[11px] font-bold text-[#7A919E]">
-            <span>Swipe up for Project #1</span>
+            <span>Swipe up to watch</span>
             <button
               type="button"
               onClick={onOpenLeading}
               className="inline-flex items-center gap-1 font-extrabold text-[#FFC800] hover:underline"
             >
               <Trophy className="size-3" />
-              See who&apos;s Leading
+              Watch Leading
             </button>
           </div>
         </div>

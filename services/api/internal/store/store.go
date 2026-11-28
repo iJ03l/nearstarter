@@ -367,6 +367,31 @@ func (s *SQLiteStore) SearchProjects(ctx context.Context, query, trackSlug strin
 	return out, total, rows.Err()
 }
 
+const (
+	legacyJudgeNote = "Evaluated offline against official Loops.house NEAR Hackathon criteria and uploaded to nearstarter."
+	cleanJudgeNote  = "Assessed against official Loops.house NEAR Hackathon rubric criteria."
+)
+
+// CleanJudgementCopy strips legacy internal evaluation boilerplate before returning verdicts to clients.
+func CleanJudgementCopy(j *AIJudgement) {
+	if j == nil {
+		return
+	}
+	if strings.Contains(j.Summary, legacyJudgeNote) {
+		j.Summary = strings.ReplaceAll(j.Summary, legacyJudgeNote, cleanJudgeNote)
+	}
+	if strings.Contains(j.RepoEvidence.InspectionSummary, legacyJudgeNote) {
+		j.RepoEvidence.InspectionSummary = strings.ReplaceAll(j.RepoEvidence.InspectionSummary, legacyJudgeNote, cleanJudgeNote)
+	}
+	for i := range j.TrackCriteria {
+		for k := range j.TrackCriteria[i].Evidence {
+			if strings.Contains(j.TrackCriteria[i].Evidence[k], legacyJudgeNote) {
+				j.TrackCriteria[i].Evidence[k] = strings.ReplaceAll(j.TrackCriteria[i].Evidence[k], legacyJudgeNote, cleanJudgeNote)
+			}
+		}
+	}
+}
+
 func (s *SQLiteStore) GetAIJudgement(ctx context.Context, projectID string) (*AIJudgement, error) {
 	var j AIJudgement
 	var trackCritJSON, grandCritJSON, strengthsJSON, weaknessesJSON, markersJSON, repoEvJSON string
@@ -395,6 +420,7 @@ func (s *SQLiteStore) GetAIJudgement(ctx context.Context, projectID string) (*AI
 	_ = json.Unmarshal([]byte(weaknessesJSON), &j.Weaknesses)
 	_ = json.Unmarshal([]byte(markersJSON), &j.TechMarkersFound)
 	_ = json.Unmarshal([]byte(repoEvJSON), &j.RepoEvidence)
+	CleanJudgementCopy(&j)
 	j.Cached = true
 	return &j, nil
 }

@@ -4,7 +4,6 @@ import React, { useState } from "react";
 import {
   X,
   Scale,
-  Database,
   ShieldCheck,
   Github,
   Globe,
@@ -14,7 +13,7 @@ import {
   Cpu,
 } from "lucide-react";
 import type { Project, TrackMeta } from "@/lib/types";
-import { formatRelativeTime, scoreColor } from "@/lib/format";
+import { scoreColor } from "@/lib/format";
 import { NearstarterMascot } from "./BrandLogo";
 
 interface RubricDrawerProps {
@@ -42,10 +41,10 @@ export function RubricDrawer({ project, track, onClose, onVote }: RubricDrawerPr
             <Scale className="size-5 text-[#1CB0F6]" strokeWidth={2.5} />
             <div>
               <h3 className="font-display text-[17px] font-bold leading-none text-white">
-                Loops.house AI Judge
+                AI Judge Verdict
               </h3>
               <p className="mt-0.5 text-[10.5px] font-extrabold uppercase tracking-wider text-[#58CC02]">
-                Uploaded Verdict · Cached Globally
+                {track.emoji} {track.name}
               </p>
             </div>
           </div>
@@ -62,7 +61,7 @@ export function RubricDrawer({ project, track, onClose, onVote }: RubricDrawerPr
 
         {/* Scrollable Report Body */}
         <div className="no-scrollbar flex-1 space-y-4 overflow-y-auto px-4 py-4">
-          {/* Cached Judge Identity Card */}
+          {/* AI Verdict Summary Card */}
           <div className="rounded-2xl border-2 border-[#2A3E49] bg-[#0E171D] p-3.5">
             <div className="flex items-start gap-3">
               <NearstarterMascot size={40} mood="happy" className="shrink-0" />
@@ -82,17 +81,12 @@ export function RubricDrawer({ project, track, onClose, onVote }: RubricDrawerPr
                 </div>
                 <p className="mt-1 text-[12.5px] font-semibold leading-relaxed text-[#B8CBD5]">
                   {j?.summary ||
-                    "Official AI Judge verdict for this submission is queued for upload. Inspect the Loops.house project details and repo below."}
+                    "Inspect the submission details, repo, and demo below to cast your verdict."}
                 </p>
-                {j && (
-                  <div className="mt-2 flex flex-wrap items-center gap-2 text-[10.5px] font-bold text-[#6F8795]">
-                    <span className="inline-flex items-center gap-1 text-[#1CB0F6]">
-                      <Database className="size-3" />
-                      {j.modelName || "nearstarter-ai-judge-v1"}
-                    </span>
-                    <span>·</span>
-                    <span>Uploaded {formatRelativeTime(j.judgedAt || "")}</span>
-                  </div>
+                {j?.verdictTier && (
+                  <p className="mt-1.5 text-[11px] font-extrabold text-[#1CB0F6]">
+                    {j.verdictTier}
+                  </p>
                 )}
               </div>
             </div>
@@ -318,7 +312,7 @@ export function RubricDrawer({ project, track, onClose, onVote }: RubricDrawerPr
         <div className="shrink-0 border-t-2 border-[#20323C] bg-[#0E171D] p-3.5 pb-[max(0.85rem,env(safe-area-inset-bottom))]">
           <p className="mb-2 flex items-center justify-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-[#9EB3BF]">
             <ShieldCheck className="size-3.5 text-[#58CC02]" />
-            Did the AI Judge score {project.name} fairly?
+            Was the AI right about {project.name}?
           </p>
           <div className="grid grid-cols-2 gap-2.5">
             <button
@@ -330,7 +324,7 @@ export function RubricDrawer({ project, track, onClose, onVote }: RubricDrawerPr
                   : "border-[#46A302] bg-[#58CC02]/15 text-[#89E219] hover:bg-[#58CC02] hover:text-[#0B1C04]"
               }`}
             >
-              ✓ AI Correct
+              ✓ AI Right
             </button>
             <button
               type="button"

@@ -59,12 +59,12 @@ export async function generateMetadata({
   const scoreLabel = rawScore !== null ? `${Math.round(rawScore)}/100` : null;
 
   const title = proj?.name
-    ? `${proj.name}${scoreLabel ? ` (AI ${scoreLabel})` : ""} — Did the AI Judge Get It Right or Wrong? · nearstarter`
-    : "Was the AI Judge Right or Wrong? · nearstarter";
+    ? `${proj.name}${scoreLabel ? ` · AI Scored ${scoreLabel}` : ""} — Right or Wrong? · nearstarter`
+    : "Judge the AI Judge: Right or Wrong? · nearstarter";
 
   const description = proj?.name
-    ? `Watch ${proj.name}'s NEAR Hackathon demo, inspect the Loops.house AI verdict${proj.aiJudgement?.headline ? ` (“${proj.aiJudgement.headline}”)` : ""}, and vote if the AI got it Right or Wrong.`
-    : "Watch NEAR Hackathon demos like TikTok, check the Loops.house AI Judge score, and vote whether the AI got it Right or Wrong.";
+    ? `Watch ${proj.name} on nearstarter and vote whether the AI Judge got it Right or Wrong.`
+    : "Watch NEAR Hackathon demos like TikTok and vote whether the AI Judge got each ship Right or Wrong.";
 
   return {
     title,

@@ -101,9 +101,10 @@ async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export async function fetchFeed(params: {
-  mode?: "fyp" | "disputed";
+  mode?: "fyp" | "leading" | "disputed";
   track?: string;
   limit?: number;
+  offset?: number;
   exclude?: string[];
   pin?: string;
 }): Promise<FeedResponse> {
@@ -113,6 +114,7 @@ export async function fetchFeed(params: {
   if (params.mode) sp.set("mode", params.mode);
   if (params.track && params.track !== "all") sp.set("track", params.track);
   if (params.limit) sp.set("limit", String(params.limit));
+  if (params.offset && params.offset > 0) sp.set("offset", String(params.offset));
   if (params.exclude && params.exclude.length > 0) {
     sp.set("exclude", params.exclude.slice(-120).join(","));
   }

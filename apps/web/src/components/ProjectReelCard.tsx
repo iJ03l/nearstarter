@@ -21,6 +21,7 @@ interface ProjectReelCardProps {
   onOpenRubric: (project: Project) => void;
   onShare: (project: Project) => void;
   voting?: boolean;
+  rankBadge?: string;
   xpPop?: { key: number; label: string } | null;
 }
 
@@ -40,6 +41,7 @@ export function ProjectReelCard({
   onOpenRubric,
   onShare,
   voting = false,
+  rankBadge,
   xpPop = null,
 }: ProjectReelCardProps) {
   const playable = hasPlayableMedia(project);
@@ -83,9 +85,9 @@ export function ProjectReelCard({
               }
             />
           ) : (
-            /* Clean Fallback Card for the ~2% of projects without X/YouTube video */
+            /* Clean Fallback Card for projects without X/YouTube video */
             <div
-              className="flex h-full w-full flex-col items-center justify-center px-6 pb-36 pt-20 text-center"
+              className="flex h-full w-full flex-col items-center justify-center px-5 pb-28 pt-14 text-center"
               style={{
                 backgroundImage: `radial-gradient(circle at 25% 20%, ${track.color}30, transparent 55%), linear-gradient(180deg, #131F24 0%, #091015 100%)`,
               }}
@@ -130,7 +132,7 @@ export function ProjectReelCard({
 
         {/* MINIMAL TIKTOK-EXACT BOTTOM-LEFT FLOATING OVERLAY (never squeezes the video!) */}
         <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 bg-gradient-to-t from-black/80 via-black/35 to-transparent px-3.5 pb-3.5 pt-10 pr-[60px] md:px-5 md:pb-5 md:pr-5">
-          {/* 1-Line Clickable Uploaded AI Judge Verdict Pill */}
+          {/* 1-Line Clickable AI Judge Verdict Pill */}
           <button
             type="button"
             onClick={() => {
@@ -143,6 +145,11 @@ export function ProjectReelCard({
             }}
             className="pointer-events-auto mb-1.5 inline-flex max-w-full items-center gap-1.5 rounded-full border border-white/20 bg-black/55 py-0.5 pl-1 pr-2 text-left backdrop-blur-md transition hover:border-[#58CC02]"
           >
+            {rankBadge && (
+              <span className="rounded-full bg-[#FFC800] px-1.5 py-0.5 font-display text-[10px] font-bold text-[#291E00] tabular-nums">
+                {rankBadge}
+              </span>
+            )}
             <span
               className="flex h-5 min-w-[24px] items-center justify-center rounded-full px-1.5 font-display text-[10.5px] font-bold text-[#0B1C04] tabular-nums"
               style={{ backgroundColor: ringColor }}
@@ -152,7 +159,7 @@ export function ProjectReelCard({
             <span className="truncate text-[11px] font-extrabold text-white">
               {judgement?.verdictTier
                 ? `${judgement.verdictTier}${agreePct !== null ? ` · ${agreePct}% agree` : ""}`
-                : "AI Verdict · Tap to check"}
+                : "Inspect AI Score"}
             </span>
             <ChevronRight className="size-3 shrink-0 text-white/75" />
           </button>

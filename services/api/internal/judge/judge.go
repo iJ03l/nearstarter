@@ -120,6 +120,7 @@ func (e *Engine) GetUploadedOnly(ctx context.Context, p *store.Project) *store.A
 	}
 
 	if kvVal := e.readKV(ctx, p.Slug); kvVal != nil {
+		store.CleanJudgementCopy(kvVal)
 		kvVal.Cached = true
 		e.setMemoryCache(kvVal)
 		return kvVal
@@ -166,7 +167,7 @@ func (e *Engine) EvaluateOffline(ctx context.Context, p *store.Project, inspectG
 			ReadmeLength:      len(p.Description),
 			DetectedMarkers:   grepMarkers(p.Name+" "+p.Tagline+" "+p.Description+" "+p.RepoURL, allMarkers),
 			InspectedAt:       time.Now().UTC().Format(time.RFC3339),
-			InspectionSummary: "Evaluated offline against official Loops.house NEAR Hackathon criteria and uploaded to nearstarter.",
+			InspectionSummary: "Assessed against official Loops.house NEAR Hackathon rubric criteria.",
 		}
 	}
 	j := e.deterministicRubricJudge(p, track, repoEv)
