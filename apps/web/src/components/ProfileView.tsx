@@ -119,46 +119,19 @@ export function ProfileView({
     }
   };
 
-  const [backupPass, setBackupPass] = useState("");
-  const [backupErr, setBackupErr] = useState("");
-  const [importPass, setImportPass] = useState("");
-
-  const handleDownloadBackup = async () => {
-    const { handle } = getOrCreateJudgeIdentity();
-    if (backupPass.length < 8) {
-      setBackupErr("Enter a passphrase of at least 8 characters to encrypt the backup.");
-      return;
-    }
-    try {
-      await downloadNearBackupFile(handle, backupPass);
-    } catch {
-      setBackupErr("Could not create encrypted backup.");
-      return;
-    }
-    setBackupPass("");
-    setKeyBackedUp(true);
-    setDownloadedMsg("Downloaded!");
-    setTimeout(() => setDownloadedMsg(""), 2200);
-  };
-
-  const handleExport = () => {
-    if (!window.confirm("This downloads your UNENCRYPTED private key. Anyone with the file controls your account. Continue?")) return;
+  const handleDownloadBackup = () => {
     const { handle } = getOrCreateJudgeIdentity();
     downloadRawKeyFile(handle);
     setKeyBackedUp(true);
-    setExportedMsg("Saved raw key");
-    setTimeout(() => setExportedMsg(""), 2000);
+    setDownloadedMsg("Downloaded!");
+    setTimeout(() => setDownloadedMsg(""), 2200);
   };
 
   const handleImportSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setImportErr("");
     setImportSuccess("");
-    const result = await importJudgeBackup(importInput, importPass || undefined);
-    if (result.error === "PASSPHRASE_REQUIRED") {
-      setImportErr("This backup is encrypted. Enter its passphrase below and restore again.");
-      return;
-    }
+    const result = await importJudgeBackup(importInput);
     if (!result.success || !result.accountId) {
       setImportErr(result.error || "Invalid backup JSON, ed25519 private key, or 64-character hex NEAR account.");
       return;
@@ -373,16 +346,7 @@ export function ProfileView({
                 )}
               </div>
               <div className="flex w-full flex-col gap-2 sm:w-auto sm:items-end">
-                <input
-                  type="password"
-                  autoComplete="new-password"
-                  value={backupPass}
-                  onChange={(e) => { setBackupPass(e.target.value); setBackupErr(""); }}
-                  placeholder="Backup passphrase (min 8 chars) — encrypts your key file"
-                  className="h-9 w-full rounded-xl border-2 border-[#2A3E49] bg-[#0E171D] px-3 text-[12px] font-bold text-white placeholder:text-[#526976] focus:border-[#FFC800] focus:outline-none"
-                />
-                {backupErr && <p className="text-[11px] font-extrabold text-[#FF4B4B]">{backupErr}</p>}
-<div className="flex flex-wrap items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                 {!hasRealKey && (
                   <button
                     type="button"
@@ -395,21 +359,12 @@ export function ProfileView({
                 )}
                 <button
                   type="button"
-                  onClick={() => void handleDownloadBackup()}
+                  onClick={handleDownloadBackup}
                   className="inline-flex h-9 items-center gap-1.5 rounded-xl border-2 border-[#FFC800]/50 bg-[#FFC800]/10 px-3 text-[12px] font-extrabold text-[#FFD94A] transition hover:border-[#FFC800] hover:bg-[#FFC800]/20"
-                  title="Download a passphrase-encrypted key backup"
+                  title="Download your key backup file"
                 >
                   <Download className="size-3.5" />
-                  <span>{downloadedMsg || (keyBackedUp ? "Encrypted Backup (.json)" : "Save Encrypted Key")}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={handleExport}
-                  className="inline-flex h-9 items-center gap-1.5 rounded-xl border-2 border-[#2A3E49] bg-[#0E171D] px-3 text-[12px] font-extrabold text-[#9EB3BF] transition hover:border-[#58CC02] hover:text-white"
-                  title="Download the UNENCRYPTED private key (advanced, for wallets)"
-                >
-                  <Download className="size-3.5" />
-                  <span>{exportedMsg || "Raw key"}</span>
+                  <span>{downloadedMsg || (keyBackedUp ? "Download Key (.json)" : "Save Key (.json)")}</span>
                 </button>
                 <button
                   type="button"
@@ -438,14 +393,6 @@ export function ProfileView({
                   rows={2}
                   placeholder='ed25519:... or { "nearAccountId": "...", "privateKey": "ed25519:..." }'
                   className="font-mono-code w-full rounded-xl border-2 border-[#2A3E49] bg-[#131F24] p-2.5 text-[12px] font-bold text-white placeholder:text-[#526976] focus:border-[#1CB0F6] focus:outline-none"
-                />
-                <input
-                  type="password"
-                  autoComplete="off"
-                  value={importPass}
-                  onChange={(e) => setImportPass(e.target.value)}
-                  placeholder="Backup passphrase (only for encrypted backups)"
-                  className="h-9 w-full rounded-xl border-2 border-[#2A3E49] bg-[#131F24] px-3 text-[12px] font-bold text-white placeholder:text-[#526976] focus:border-[#1CB0F6] focus:outline-none"
                 />
                 {importErr && (
                   <p className="text-[11px] font-extrabold text-[#FF4B4B]">{importErr}</p>
@@ -478,7 +425,7 @@ export function ProfileView({
             <div className="mt-3 flex items-start gap-2 rounded-xl border border-[#FFC800]/25 bg-[#FFC800]/8 p-2.5">
               <ShieldAlert className="mt-0.5 size-4 shrink-0 text-[#FFC800]" />
               <p className="text-[11px] font-semibold leading-relaxed text-[#A5BAC6]">
-                <strong className="text-white">Self-Custody &amp; Zero Gas:</strong> Your Ed25519 private key is AES-GCM encrypted at rest in your browser (non-extractable device key), is never copied to the clipboard, and is <strong className="text-[#FFC800]">never stored on our servers</strong>. Export &amp; save your key backup before claiming videos or launching on NEAR Projects.
+                <strong className="text-white">Self-Custody &amp; Zero Gas:</strong> Your Ed25519 private key is AES-GCM encrypted at rest in your browser (non-extractable device key), is never copied to the clipboard, and is <strong className="text-[#FFC800]">never stored on our servers</strong>. Your key lives only in this browser — if you clear your browser data or site storage, it will be deleted. Download &amp; save your key file before claiming videos or launching on NEAR Projects.
               </p>
             </div>
           </div>
