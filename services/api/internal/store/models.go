@@ -212,6 +212,8 @@ type TrackStats struct {
 type UserSignalSummary struct {
 	TrackAffinity   map[string]float64
 	SeenProjectIDs  map[string]bool
+	SeenOrder       map[string]int    // 0 = most recently seen, higher = older
+	SkippedIDs      map[string]bool   // projects the user quick-skipped
 	VotedProjectIDs map[string]string // projectID -> verdict
 	DisputeBias     float64           // >0 means user engages heavily with disputed projects
 	TotalEvents     int
