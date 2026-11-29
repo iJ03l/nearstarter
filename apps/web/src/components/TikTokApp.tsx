@@ -13,6 +13,8 @@ import {
   Scale,
   X,
   Eye,
+  Rocket,
+  Plus,
 } from "lucide-react";
 import type {
   Project,
@@ -42,8 +44,9 @@ import { TracksView } from "./TracksView";
 import { ProfileView } from "./ProfileView";
 import { SearchOverlay } from "./SearchOverlay";
 import { ShareCardModal } from "./ShareCardModal";
+import { ClaimProjectModal } from "./ClaimProjectModal";
 
-type MainTab = "fyp" | "community" | "disputed" | "tracks" | "profile";
+type MainTab = "fyp" | "community" | "near-projects" | "disputed" | "tracks" | "profile";
 type SideDrawer = "none" | "comments" | "rubric";
 
 const FALLBACK_TRACK: TrackMeta = {
@@ -88,6 +91,11 @@ export function TikTokApp({ initialPinSlug = "" }: { initialPinSlug?: string }) 
   const [drawer, setDrawer] = useState<SideDrawer>("none");
   const [searchOpen, setSearchOpen] = useState<boolean>(false);
   const [shareProject, setShareProject] = useState<Project | null>(null);
+  const [claimModal, setClaimModal] = useState<{
+    open: boolean;
+    mode: "claim" | "new";
+    project: Project | null;
+  }>({ open: false, mode: "claim", project: null });
 
   // Metadata, judge profile & live visitor stats
   const [tracks, setTracks] = useState<TrackMeta[]>([]);
@@ -160,8 +168,14 @@ export function TikTokApp({ initialPinSlug = "" }: { initialPinSlug?: string }) 
     };
   }, []);
 
-  const feedMode: "fyp" | "community" | "disputed" =
-    activeTab === "community" ? "community" : activeTab === "disputed" ? "disputed" : "fyp";
+  const feedMode: "fyp" | "community" | "disputed" | "near-projects" =
+    activeTab === "community"
+      ? "community"
+      : activeTab === "disputed"
+        ? "disputed"
+        : activeTab === "near-projects"
+          ? "near-projects"
+          : "fyp";
 
   const resetScrollToTop = useCallback(() => {
     const root = scrollRef.current;
@@ -183,15 +197,18 @@ export function TikTokApp({ initialPinSlug = "" }: { initialPinSlug?: string }) 
     setActiveIndex(0);
     setDrawer("none");
     try {
+      const useOffset = feedMode === "community" || feedMode === "near-projects";
       const res = await fetchFeed({
         mode: feedMode,
         track: selectedTrack,
         limit: 8,
-        offset: feedMode === "community" ? 0 : undefined,
+        offset: useOffset ? 0 : undefined,
         pin: pinSlug || undefined,
       });
       setFeed(res.items);
-      setTotalProjects(res.totalProjects || 2465);
+      if (feedMode !== "near-projects") {
+        setTotalProjects(res.totalProjects || 2465);
+      }
       setHasMore(res.hasMore);
       setJumpSeq((s) => s + 1);
     } catch (err) {
@@ -202,7 +219,12 @@ export function TikTokApp({ initialPinSlug = "" }: { initialPinSlug?: string }) 
   }, [feedMode, selectedTrack, pinSlug]);
 
   useEffect(() => {
-    if (activeTab === "fyp" || activeTab === "community" || activeTab === "disputed") {
+    if (
+      activeTab === "fyp" ||
+      activeTab === "community" ||
+      activeTab === "disputed" ||
+      activeTab === "near-projects"
+    ) {
       if (skipReloadSlugRef.current && skipReloadSlugRef.current === pinSlug && activeTab === "fyp") {
         skipReloadSlugRef.current = null;
         return;
@@ -223,12 +245,13 @@ export function TikTokApp({ initialPinSlug = "" }: { initialPinSlug?: string }) 
     if (loadingMore || !hasMore || feed.length === 0) return;
     setLoadingMore(true);
     try {
-      const exclude = feedMode === "community" ? undefined : feed.map((p) => p.id);
+      const useOffset = feedMode === "community" || feedMode === "near-projects";
+      const exclude = useOffset ? undefined : feed.map((p) => p.id);
       const res = await fetchFeed({
         mode: feedMode,
         track: selectedTrack,
         limit: 8,
-        offset: feedMode === "community" ? feed.length : undefined,
+        offset: useOffset ? feed.length : undefined,
         exclude,
       });
       if (res.items.length === 0) {
@@ -251,7 +274,10 @@ export function TikTokApp({ initialPinSlug = "" }: { initialPinSlug?: string }) 
   // Prefetch next batch when within 3 reels of bottom
   useEffect(() => {
     if (
-      (activeTab === "fyp" || activeTab === "community" || activeTab === "disputed") &&
+      (activeTab === "fyp" ||
+        activeTab === "community" ||
+        activeTab === "disputed" ||
+        activeTab === "near-projects") &&
       feed.length > 0 &&
       activeIndex >= totalReels - 3
     ) {
@@ -551,7 +577,11 @@ export function TikTokApp({ initialPinSlug = "" }: { initialPinSlug?: string }) 
   const activeTrackMeta = activeProject
     ? trackBySlug.get(activeProject.primaryTrack) ?? FALLBACK_TRACK
     : FALLBACK_TRACK;
-  const isFeedView = activeTab === "fyp" || activeTab === "community" || activeTab === "disputed";
+  const isFeedView =
+    activeTab === "fyp" ||
+    activeTab === "community" ||
+    activeTab === "near-projects" ||
+    activeTab === "disputed";
 
   return (
     <div className="relative flex h-dvh w-screen overflow-hidden bg-[#0E171D] text-[#F3F8FA]">
@@ -597,6 +627,7 @@ export function TikTokApp({ initialPinSlug = "" }: { initialPinSlug?: string }) 
             [
               { id: "fyp", label: "For You", icon: Sparkles, accent: "#58CC02" },
               { id: "community", label: "Community", icon: Users, accent: "#FFC800" },
+              { id: "near-projects", label: "NEAR Projects", icon: Rocket, accent: "#00EC97" },
               { id: "disputed", label: "Disputed", icon: Flame, accent: "#FF4B4B" },
               { id: "tracks", label: "Tracks", icon: Compass, accent: "#1CB0F6" },
               { id: "profile", label: "Profile", icon: User, accent: "#CE82FF" },
@@ -609,7 +640,9 @@ export function TikTokApp({ initialPinSlug = "" }: { initialPinSlug?: string }) 
                 key={item.id}
                 type="button"
                 onClick={() => {
-                  if (item.id === "fyp" || item.id === "community") setPinSlug("");
+                  if (item.id === "fyp" || item.id === "community" || item.id === "near-projects") {
+                    setPinSlug("");
+                  }
                   setActiveTab(item.id);
                 }}
                 className={`group flex w-full items-center justify-center gap-3.5 rounded-2xl border-2 px-3 py-3 transition lg:justify-start ${
@@ -688,7 +721,7 @@ export function TikTokApp({ initialPinSlug = "" }: { initialPinSlug?: string }) 
               )}
             </button>
 
-            {/* Center TikTok Top Tab Switcher: Community | For You */}
+            {/* Center TikTok Top Tab Switcher: Community | For You | NEAR Projects */}
             <div className="pointer-events-auto inline-flex items-center gap-0.5 rounded-full border border-white/15 bg-black/55 p-0.5 shadow-xl backdrop-blur-md sm:gap-1 sm:border-2 sm:border-[#2A3E49] sm:bg-[#0E171D]/85 sm:p-1">
               <button
                 type="button"
@@ -696,7 +729,7 @@ export function TikTokApp({ initialPinSlug = "" }: { initialPinSlug?: string }) 
                   setPinSlug("");
                   setActiveTab("community");
                 }}
-                className={`whitespace-nowrap rounded-full px-3 py-1 font-display text-[12.5px] font-bold transition sm:px-3.5 sm:py-1.5 sm:text-[13.5px] ${
+                className={`whitespace-nowrap rounded-full px-2.5 py-1 font-display text-[11.5px] font-bold transition sm:px-3.5 sm:py-1.5 sm:text-[13.5px] ${
                   activeTab === "community"
                     ? "bg-[#FFC800] text-[#291E00] shadow"
                     : "text-[#D0E0E9] hover:text-white"
@@ -710,13 +743,27 @@ export function TikTokApp({ initialPinSlug = "" }: { initialPinSlug?: string }) 
                   setPinSlug("");
                   setActiveTab("fyp");
                 }}
-                className={`whitespace-nowrap rounded-full px-3 py-1 font-display text-[12.5px] font-bold transition sm:px-3.5 sm:py-1.5 sm:text-[13.5px] ${
+                className={`whitespace-nowrap rounded-full px-2.5 py-1 font-display text-[11.5px] font-bold transition sm:px-3.5 sm:py-1.5 sm:text-[13.5px] ${
                   activeTab === "fyp"
                     ? "bg-[#58CC02] text-[#0B1C04] shadow"
                     : "text-[#D0E0E9] hover:text-white"
                 }`}
               >
                 ✨ For You
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setPinSlug("");
+                  setActiveTab("near-projects");
+                }}
+                className={`whitespace-nowrap rounded-full px-2.5 py-1 font-display text-[11.5px] font-bold transition sm:px-3.5 sm:py-1.5 sm:text-[13.5px] ${
+                  activeTab === "near-projects"
+                    ? "bg-[#00EC97] text-[#062218] shadow"
+                    : "text-[#D0E0E9] hover:text-white"
+                }`}
+              >
+                🚀 NEAR Projects
               </button>
               {selectedTrack !== "all" && isFeedView && (
                 <button
@@ -744,8 +791,18 @@ export function TikTokApp({ initialPinSlug = "" }: { initialPinSlug?: string }) 
 
           {/* All-Time Visitors & Current Live Visitors HUD Pill */}
           <div
-            className={`flex justify-center ${drawer === "none" ? "md:justify-end" : ""}`}
+            className={`flex items-center justify-center gap-2 ${drawer === "none" ? "md:justify-end" : ""}`}
           >
+            {activeTab === "near-projects" && (
+              <button
+                type="button"
+                onClick={() => setClaimModal({ open: true, mode: "new", project: null })}
+                className="pointer-events-auto inline-flex items-center gap-1 whitespace-nowrap rounded-full border-2 border-[#00EC97] bg-[#00EC97]/20 px-3 py-1 font-display text-[11.5px] font-bold text-[#00EC97] shadow-lg backdrop-blur-md transition hover:bg-[#00EC97] hover:text-[#062218]"
+              >
+                <Plus className="size-3.5" strokeWidth={3} />
+                <span>Claim / Launch</span>
+              </button>
+            )}
             <div
               title="Live visitors (active in last 3 mins) and all-time unique visitors on nearstarter"
               className="pointer-events-auto inline-flex items-center gap-2 whitespace-nowrap rounded-full border border-white/15 bg-black/60 px-2.5 py-0.5 text-[10.5px] font-extrabold text-[#D0E0E9] shadow-lg backdrop-blur-md sm:border-2 sm:border-[#2A3E49] sm:bg-[#0E171D]/88 sm:px-3 sm:py-1 sm:text-[11.5px]"
@@ -781,12 +838,18 @@ export function TikTokApp({ initialPinSlug = "" }: { initialPinSlug?: string }) 
                 <NearstarterMascot size={68} mood="thinking" className="animate-bounce" />
                 <div>
                   <p className="font-display text-[22px] font-bold text-white">
-                    {activeTab === "community" ? "Loading Community picks..." : "Loading demos..."}
+                    {activeTab === "community"
+                      ? "Loading Community picks..."
+                      : activeTab === "near-projects"
+                        ? "Loading NEAR Projects..."
+                        : "Loading demos..."}
                   </p>
                   <p className="mt-1 text-[13px] font-semibold text-[#9EB3BF]">
                     {activeTab === "community"
                       ? "Ranked strictly by human votes, comments, and likes"
-                      : `${totalProjects.toLocaleString()} NEAR Hackathon ships ready to judge`}
+                      : activeTab === "near-projects"
+                        ? "Claimed builder updates & new NEAR ecosystem ships"
+                        : `${totalProjects.toLocaleString()} NEAR Hackathon ships ready to judge`}
                   </p>
                 </div>
               </div>
@@ -806,31 +869,56 @@ export function TikTokApp({ initialPinSlug = "" }: { initialPinSlug?: string }) 
               </div>
             ) : feed.length === 0 ? (
               <div className="flex h-full w-full flex-col items-center justify-center gap-4 px-6 text-center">
-                <NearstarterMascot size={60} mood="thinking" />
+                <NearstarterMascot size={64} mood="happy" />
                 <p className="font-display text-[22px] font-bold text-white">
                   {activeTab === "community"
                     ? "No community-rated demos yet"
-                    : activeTab === "disputed"
-                      ? "No disputed AI verdicts yet"
-                      : "No projects match this track"}
+                    : activeTab === "near-projects"
+                      ? "Be the first in NEAR Projects!"
+                      : activeTab === "disputed"
+                        ? "No disputed AI verdicts yet"
+                        : "No projects match this track"}
                 </p>
-                <p className="max-w-sm text-[13px] font-semibold text-[#9EB3BF]">
+                <p className="max-w-md text-[13px] font-semibold text-[#9EB3BF]">
                   {activeTab === "community"
                     ? "Watch demos in For You and rate ✓ AI Right, ✗ AI Wrong, comment, or like — only demos shaped by humans rank here."
-                    : activeTab === "disputed"
-                      ? "Tap ✗ AI Wrong on any demo where you disagree with the score — disputed projects appear here."
-                      : "Try switching back to All Tracks."}
+                    : activeTab === "near-projects"
+                      ? "Claim your hackathon video by connecting the X account you posted with and dropping a new X video link — or start a brand-new NEAR project even if you weren't in the hackathon."
+                      : activeTab === "disputed"
+                        ? "Tap ✗ AI Wrong on any demo where you disagree with the score — disputed projects appear here."
+                        : "Try switching back to All Tracks."}
                 </p>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSelectedTrack("all");
-                    setActiveTab("fyp");
-                  }}
-                  className="btn-duo btn-duo-green h-11 px-6 text-[14px]"
-                >
-                  Explore For You
-                </button>
+                {activeTab === "near-projects" ? (
+                  <div className="flex flex-wrap items-center justify-center gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => setClaimModal({ open: true, mode: "claim", project: null })}
+                      className="btn-duo btn-duo-green h-11 gap-1.5 px-5 text-[13.5px]"
+                    >
+                      <Rocket className="size-4" />
+                      <span>Claim Hackathon Video</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setClaimModal({ open: true, mode: "new", project: null })}
+                      className="btn-duo btn-duo-blue h-11 gap-1.5 px-5 text-[13.5px]"
+                    >
+                      <Plus className="size-4" />
+                      <span>Start New NEAR Project</span>
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedTrack("all");
+                      setActiveTab("fyp");
+                    }}
+                    className="btn-duo btn-duo-green h-11 px-6 text-[14px]"
+                  >
+                    Explore For You
+                  </button>
+                )}
               </div>
             ) : (
               <>
@@ -875,6 +963,7 @@ export function TikTokApp({ initialPinSlug = "" }: { initialPinSlug?: string }) 
                         <ProjectReelCard
                           project={project}
                           track={tr}
+                          trackBySlug={trackBySlug}
                           isActive={reelIdx === activeIndex && pageVisible}
                           isNearActive={Math.abs(reelIdx - activeIndex) <= 1}
                           muted={muted}
@@ -890,6 +979,10 @@ export function TikTokApp({ initialPinSlug = "" }: { initialPinSlug?: string }) 
                           onOpenComments={() => setDrawer((d) => (d === "comments" ? "none" : "comments"))}
                           onOpenRubric={() => setDrawer((d) => (d === "rubric" ? "none" : "rubric"))}
                           onShare={handleShare}
+                          onSelectTrack={handleLaunchTrack}
+                          onClaimProject={(p) =>
+                            setClaimModal({ open: true, mode: "claim", project: p })
+                          }
                         />
                       </div>
                     );
@@ -945,6 +1038,7 @@ export function TikTokApp({ initialPinSlug = "" }: { initialPinSlug?: string }) 
           <ProfileView
             onJumpToProject={handleJumpToProject}
             onProfileUpdated={setProfile}
+            onOpenClaimModal={(mode) => setClaimModal({ open: true, mode, project: null })}
           />
         )}
       </main>
@@ -965,6 +1059,11 @@ export function TikTokApp({ initialPinSlug = "" }: { initialPinSlug?: string }) 
         <RubricDrawer
           project={activeProject}
           track={activeTrackMeta}
+          trackBySlug={trackBySlug}
+          onSelectTrack={(slug) => {
+            setDrawer("none");
+            handleLaunchTrack(slug);
+          }}
           onClose={() => setDrawer("none")}
           onVote={(v) => void handleVote(activeProject, v)}
         />
@@ -1061,6 +1160,32 @@ export function TikTokApp({ initialPinSlug = "" }: { initialPinSlug?: string }) 
           project={shareProject}
           track={trackBySlug.get(shareProject.primaryTrack) ?? FALLBACK_TRACK}
           onClose={() => setShareProject(null)}
+        />
+      )}
+
+      {/* Claim Hackathon Video / Launch New NEAR Project Modal */}
+      {claimModal.open && (
+        <ClaimProjectModal
+          initialMode={claimModal.mode}
+          initialProject={claimModal.project}
+          tracks={tracks}
+          profile={profile}
+          onClose={() => setClaimModal({ open: false, mode: "claim", project: null })}
+          onProfileUpdated={setProfile}
+          onPublished={(created, updatedProfile) => {
+            setProfile(updatedProfile);
+            setClaimModal({ open: false, mode: "claim", project: null });
+            setSelectedTrack("all");
+            setPinSlug("");
+            if (activeTab === "near-projects") {
+              setFeed((prev) => [created, ...prev.filter((x) => x.id !== created.id)]);
+              setActiveIndex(0);
+              resetScrollToTop();
+            } else {
+              setActiveTab("near-projects");
+            }
+            showToast(`🚀 "${created.name}" is live in NEAR Projects! (+50 XP)`);
+          }}
         />
       )}
 

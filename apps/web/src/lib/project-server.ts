@@ -16,6 +16,7 @@ export interface ServerProjectResponse {
     repoUrl?: string;
     demoUrl?: string;
     primaryTrack?: string;
+    tracks?: string[];
     aiScore?: number | null;
     humanCorrectCount?: number;
     humanIncorrectCount?: number;

@@ -42,6 +42,14 @@ func main() {
 	if err := st.Migrate(ctx, string(schemaBytes)); err != nil {
 		log.Fatalf("migrate db: %v", err)
 	}
+	for _, extraMig := range []string{
+		"../../infra/d1/migrations/0002_visitors.sql",
+		"../../infra/d1/migrations/0003_claims_near_projects.sql",
+	} {
+		if raw, err := os.ReadFile(extraMig); err == nil {
+			_ = st.Migrate(ctx, string(raw))
+		}
+	}
 
 	count, err := st.CountProjects(ctx)
 	if err != nil {

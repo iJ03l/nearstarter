@@ -123,7 +123,7 @@ func main() {
 			if p.ID == "" || p.Slug == "" {
 				continue
 			}
-			primaryTrack, allTracks := rubric.ClassifyTracks(p.Name, p.Tagline, p.Description, p.RepoURL)
+			primaryTrack, allTracks := rubric.ResolveTracks(p.PrimaryTrack, p.Tracks, p.Name, p.Tagline, p.Description, p.RepoURL)
 			isWin := 0
 			if p.IsWinner {
 				isWin = 1

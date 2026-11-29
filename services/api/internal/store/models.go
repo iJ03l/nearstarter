@@ -86,6 +86,10 @@ type Project struct {
 	ImpressionsCount    int                `json:"impressionsCount"`
 	TotalWatchMS        int64              `json:"totalWatchMs"`
 	SharesCount         int                `json:"sharesCount"`
+	OwnerUserID         string             `json:"ownerUserId,omitempty"`
+	OwnerXHandle        string             `json:"ownerXHandle,omitempty"`
+	ClaimedAt           string             `json:"claimedAt,omitempty"`
+	ParentProjectSlug   string             `json:"parentProjectSlug,omitempty"`
 
 	// Hydrated per-request fields
 	AIJudgement *AIJudgement  `json:"aiJudgement,omitempty"`
@@ -154,19 +158,33 @@ type EngagementEvent struct {
 	CreatedAt string `json:"createdAt,omitempty"`
 }
 
-// UserProfile stores judge gamification stats (Duolingo-style streak & XP).
+// UserProfile stores judge gamification stats (Duolingo-style streak & XP) and verified X link.
 type UserProfile struct {
-	UserID         string `json:"userId"`
-	Handle         string `json:"handle"`
-	AvatarColor    string `json:"avatarColor"`
-	XP             int    `json:"xp"`
-	StreakDays     int    `json:"streakDays"`
-	VotesCount     int    `json:"votesCount"`
-	CorrectVotes   int    `json:"correctVotes"`
-	IncorrectVotes int    `json:"incorrectVotes"`
-	CommentsCount  int    `json:"commentsCount"`
-	ConsensusMatch float64 `json:"consensusMatch"`
-	LastActiveDate string `json:"lastActiveDate"`
+	UserID                string  `json:"userId"`
+	Handle                string  `json:"handle"`
+	AvatarColor           string  `json:"avatarColor"`
+	XP                    int     `json:"xp"`
+	StreakDays            int     `json:"streakDays"`
+	VotesCount            int     `json:"votesCount"`
+	CorrectVotes          int     `json:"correctVotes"`
+	IncorrectVotes        int     `json:"incorrectVotes"`
+	CommentsCount         int     `json:"commentsCount"`
+	ConsensusMatch        float64 `json:"consensusMatch"`
+	LastActiveDate        string  `json:"lastActiveDate"`
+	XHandle               string  `json:"xHandle,omitempty"`
+	XVerifiedAt           string  `json:"xVerifiedAt,omitempty"`
+	XVerificationTweetURL string  `json:"xVerificationTweetUrl,omitempty"`
+}
+
+// XVerification stores a pending or verified X account ownership challenge.
+type XVerification struct {
+	UserID     string `json:"userId"`
+	XHandle    string `json:"xHandle"`
+	Code       string `json:"code"`
+	Status     string `json:"status"` // "pending" | "verified"
+	TweetURL   string `json:"tweetUrl,omitempty"`
+	CreatedAt  string `json:"createdAt"`
+	VerifiedAt string `json:"verifiedAt,omitempty"`
 }
 
 // LeaderboardEntry is one ranked row in the Leading tab.

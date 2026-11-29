@@ -15,20 +15,34 @@ import {
 import type { Project, TrackMeta } from "@/lib/types";
 import { scoreColor } from "@/lib/format";
 import { NearstarterMascot } from "./BrandLogo";
+import { TrackBadges } from "./TrackBadges";
 
 interface RubricDrawerProps {
   project: Project;
   track: TrackMeta;
+  trackBySlug?: Map<string, TrackMeta>;
+  onSelectTrack?: (slug: string) => void;
   onClose: () => void;
   onVote: (verdict: "correct" | "incorrect") => void;
 }
 
-export function RubricDrawer({ project, track, onClose, onVote }: RubricDrawerProps) {
+export function RubricDrawer({
+  project,
+  track,
+  trackBySlug,
+  onSelectTrack,
+  onClose,
+  onVote,
+}: RubricDrawerProps) {
   const [rubricTab, setRubricTab] = useState<"track" | "grand" | "overview">("track");
   const j = project.aiJudgement;
 
   const activeCriteria =
     rubricTab === "track" ? j?.trackCriteria ?? [] : j?.grandPrizeCriteria ?? [];
+  const effectiveTrackMap = React.useMemo(
+    () => trackBySlug ?? new Map([[track.slug, track]]),
+    [trackBySlug, track],
+  );
 
   return (
     <div className="fixed inset-0 z-50 flex flex-col justify-end bg-black/55 backdrop-blur-[2px] lg:static lg:inset-auto lg:z-20 lg:h-dvh lg:w-[410px] lg:shrink-0 lg:bg-transparent lg:backdrop-blur-none">
@@ -37,18 +51,27 @@ export function RubricDrawer({ project, track, onClose, onVote }: RubricDrawerPr
       <section className="flex h-[78dvh] w-full flex-col rounded-t-[28px] border-t-2 border-[#2A3E49] bg-[#131F24] shadow-2xl lg:h-full lg:rounded-none lg:border-l-2 lg:border-t-0">
         {/* Header */}
         <div className="flex shrink-0 items-center justify-between border-b-2 border-[#20323C] px-4 py-3.5">
-          <div className="flex items-center gap-2">
-            <Scale className="size-5 text-[#1CB0F6]" strokeWidth={2.5} />
-            <div>
+          <div className="flex min-w-0 items-center gap-2">
+            <Scale className="size-5 shrink-0 text-[#1CB0F6]" strokeWidth={2.5} />
+            <div className="min-w-0">
               <h3 className="font-display text-[17px] font-bold leading-none text-white">
                 AI Judge Verdict
               </h3>
-              <p
-                title="Auto-categorized track matched to the official Loops.house rubric (Loops.house public project pages do not expose track tags)."
-                className="mt-0.5 text-[10.5px] font-extrabold uppercase tracking-wider text-[#58CC02]"
+              <div
+                title="Official track tags synced from nearhackathon.com (AI Judge scores primary track criteria)."
+                className="mt-1.5"
               >
-                {track.emoji} {track.name}
-              </p>
+                <TrackBadges
+                  primaryTrack={project.primaryTrack}
+                  tracks={project.tracks}
+                  trackBySlug={effectiveTrackMap}
+                  fallbackTrack={track}
+                  variant="drawer"
+                  popoverPlacement="bottom"
+                  alignPopover="left"
+                  onSelectTrack={onSelectTrack}
+                />
+              </div>
             </div>
           </div>
 

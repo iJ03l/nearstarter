@@ -5,6 +5,7 @@ import { Search, X, Play } from "lucide-react";
 import type { Project, TrackMeta } from "@/lib/types";
 import { searchProjects } from "@/lib/api";
 import { initialsOf, scoreColor } from "@/lib/format";
+import { TrackBadges } from "./TrackBadges";
 
 interface SearchOverlayProps {
   tracks: TrackMeta[];
@@ -69,7 +70,7 @@ export function SearchOverlay({ tracks, onClose, onSelectProject }: SearchOverla
 
         {/* Results */}
         <div className="no-scrollbar flex-1 space-y-2 overflow-y-auto p-3">
-          {results.map((p) => {
+          {results.map((p, idx) => {
             const t = trackMap.get(p.primaryTrack);
             return (
               <button
@@ -79,7 +80,7 @@ export function SearchOverlay({ tracks, onClose, onSelectProject }: SearchOverla
                   onSelectProject(p);
                   onClose();
                 }}
-                className="group flex w-full items-center gap-3 rounded-2xl border-2 border-[#20323C] bg-[#0E171D] p-3 text-left transition hover:border-[#58CC02]"
+                className="group relative flex w-full items-center gap-3 rounded-2xl border-2 border-[#20323C] bg-[#0E171D] p-3 text-left transition hover:z-20 hover:border-[#58CC02]"
               >
                 <div
                   className="flex size-10 shrink-0 items-center justify-center rounded-xl font-display text-[13px] font-bold text-white"
@@ -88,14 +89,21 @@ export function SearchOverlay({ tracks, onClose, onSelectProject }: SearchOverla
                   {initialsOf(p.name)}
                 </div>
                 <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                     <span className="truncate font-display text-[15px] font-bold text-white group-hover:text-[#58CC02]">
                       {p.name}
                     </span>
                     {t && (
-                      <span className="shrink-0 rounded-full bg-[#1A2A32] px-2 py-0.5 text-[10px] font-extrabold text-[#9EB3BF]">
-                        {t.emoji} {t.name}
-                      </span>
+                      <TrackBadges
+                        primaryTrack={p.primaryTrack}
+                        tracks={p.tracks}
+                        trackBySlug={trackMap}
+                        fallbackTrack={t}
+                        variant="compact"
+                        popoverPlacement={idx === 0 ? "bottom" : "top"}
+                        alignPopover="left"
+                        nestedInButton
+                      />
                     )}
                   </div>
                   <p className="mt-0.5 line-clamp-1 text-[12px] font-semibold text-[#9EB3BF]">

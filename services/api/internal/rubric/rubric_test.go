@@ -57,3 +57,34 @@ func TestClassifyTracksNoFalseSubstrings(t *testing.T) {
 		}
 	}
 }
+
+func TestResolveTracksAndCodes(t *testing.T) {
+	if GetTrack("nfts").Code != "NFT" {
+		t.Fatalf("expected nfts Code=NFT, got %q", GetTrack("nfts").Code)
+	}
+	if slug, ok := NormalizeTrackSlug("defi"); !ok || slug != "unstoppable-defi" {
+		t.Fatalf("NormalizeTrackSlug(defi) = (%q, %v)", slug, ok)
+	}
+
+	// Official tracks always constrain primary & include all official tracks.
+	p, all := ResolveTracks(
+		"",
+		[]string{"privacy", "security", "realworld", "nfts"},
+		"Guild NFT Pass",
+		"",
+		"Dynamic NFT membership passes using NEP-171 contracts.",
+		"",
+	)
+	if p != "nfts-that-do-something" {
+		t.Fatalf("expected primary=nfts-that-do-something, got %q", p)
+	}
+	if len(all) != 4 || all[0] != "nfts-that-do-something" {
+		t.Fatalf("unexpected all tracks: %#v", all)
+	}
+
+	// Empty official list falls back to ClassifyTracks.
+	p2, all2 := ResolveTracks("", nil, "SPHINX", "", "Encrypted TEE enclave with attestation.", "")
+	if p2 != "privacy-private-ai" || len(all2) == 0 {
+		t.Fatalf("fallback ClassifyTracks failed: (%q, %#v)", p2, all2)
+	}
+}

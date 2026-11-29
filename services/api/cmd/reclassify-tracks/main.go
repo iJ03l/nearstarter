@@ -53,7 +53,7 @@ func main() {
 	newAllTracks := make(map[string][]string, len(pf.Projects))
 	for _, p := range pf.Projects {
 		projByID[p.ID] = p
-		pt, all := rubric.ClassifyTracks(p.Name, p.Tagline, p.Description, p.RepoURL)
+		pt, all := rubric.ResolveTracks(p.PrimaryTrack, p.Tracks, p.Name, p.Tagline, p.Description, p.RepoURL)
 		newPrimary[p.ID] = pt
 		newAllTracks[p.ID] = all
 	}

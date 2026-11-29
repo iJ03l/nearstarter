@@ -19,6 +19,7 @@ type Criterion struct {
 type Track struct {
 	Slug         string      `json:"slug"`
 	ShortID      string      `json:"shortId"`
+	Code         string      `json:"code"`
 	Name         string      `json:"name"`
 	Prize1st     int         `json:"prize1stUsd"`
 	Prize2nd     int         `json:"prize2ndUsd"`
@@ -342,21 +343,65 @@ var Tracks = []Track{
 	},
 }
 
-var trackBySlug map[string]Track
+var (
+	trackBySlug    map[string]Track
+	trackByShortID map[string]Track
+	trackCodes     = map[string]string{
+		"unstoppable-defi":         "DFI",
+		"investment-thesis":        "INV",
+		"privacy-private-ai":       "PRV",
+		"autonomous-business":      "BUS",
+		"ai-swarms":                "SWM",
+		"ai-security-defense":      "SEC",
+		"agent-economy":            "AGT",
+		"real-world-money":         "RWM",
+		"games-real-economies":     "GAM",
+		"nfts-that-do-something":   "NFT",
+		"memecoins-with-mechanics": "MEM",
+		"social-money":             "SOC",
+		"open-innovation":          "NEW",
+	}
+)
 
 func init() {
 	trackBySlug = make(map[string]Track, len(Tracks))
-	for _, t := range Tracks {
-		trackBySlug[t.Slug] = t
+	trackByShortID = make(map[string]Track, len(Tracks))
+	for i := range Tracks {
+		if code, ok := trackCodes[Tracks[i].Slug]; ok {
+			Tracks[i].Code = code
+		}
+		trackBySlug[Tracks[i].Slug] = Tracks[i]
+		if Tracks[i].ShortID != "" {
+			trackByShortID[strings.ToLower(Tracks[i].ShortID)] = Tracks[i]
+		}
 	}
 }
 
-// GetTrack returns the Track definition for a slug, defaulting to open-innovation.
+// GetTrack returns the Track definition for a slug (or shortID), defaulting to open-innovation.
 func GetTrack(slug string) Track {
-	if t, ok := trackBySlug[slug]; ok {
+	key := strings.ToLower(strings.TrimSpace(slug))
+	if t, ok := trackBySlug[key]; ok {
+		return t
+	}
+	if t, ok := trackByShortID[key]; ok {
 		return t
 	}
 	return trackBySlug["open-innovation"]
+}
+
+// NormalizeTrackSlug resolves either a canonical slug or nearhackathon.com shortId to a canonical slug.
+func NormalizeTrackSlug(idOrSlug string) (string, bool) {
+	key := strings.ToLower(strings.TrimSpace(idOrSlug))
+	if key == "" {
+		return "", false
+	}
+	if t, ok := trackBySlug[key]; ok {
+		return t.Slug, true
+	}
+	if t, ok := trackByShortID[key]; ok {
+		return t.Slug, true
+	}
+	return "", false
 }
 
 type trackRule struct {
@@ -444,10 +489,7 @@ func scoreRuleMatches(re *regexp.Regexp, text string, pts float64, cap int) floa
 	return float64(len(uniq)) * pts
 }
 
-// ClassifyTracks infers the primary track and matching secondary tracks using whole-word regex matching.
-// Loops.house public pages do not expose each submission's selected track ("categoryLabel" is always "BUILD"),
-// so Nearstarter classifies projects by semantic track signals while avoiding false substring collisions.
-func ClassifyTracks(name, tagline, description, repoURL string) (primary string, all []string) {
+func scoreAllTracks(name, tagline, description, repoURL string) map[string]float64 {
 	title := strings.TrimSpace(name + " " + tagline)
 	lead := description
 	rest := ""
@@ -459,12 +501,7 @@ func ClassifyTracks(name, tagline, description, repoURL string) (primary string,
 		rest += " " + repoURL
 	}
 
-	type scored struct {
-		slug  string
-		score float64
-	}
-	hits := make([]scored, 0, len(Tracks))
-
+	scores := make(map[string]float64, len(compiledTrackRules))
 	for slug, rules := range compiledTrackRules {
 		score := 0.0
 		for _, r := range rules {
@@ -473,8 +510,24 @@ func ClassifyTracks(name, tagline, description, repoURL string) (primary string,
 			score += scoreRuleMatches(r.re, rest, r.pts*1.0, r.cap)
 		}
 		if score > 0 {
-			hits = append(hits, scored{slug: slug, score: score})
+			scores[slug] = score
 		}
+	}
+	return scores
+}
+
+// ClassifyTracks infers the primary track and matching secondary tracks using whole-word regex matching.
+// Used as fallback when a submission does not have official track tags from nearhackathon.com.
+func ClassifyTracks(name, tagline, description, repoURL string) (primary string, all []string) {
+	scores := scoreAllTracks(name, tagline, description, repoURL)
+
+	type scored struct {
+		slug  string
+		score float64
+	}
+	hits := make([]scored, 0, len(scores))
+	for slug, score := range scores {
+		hits = append(hits, scored{slug: slug, score: score})
 	}
 
 	if len(hits) == 0 {
@@ -501,4 +554,49 @@ func ClassifyTracks(name, tagline, description, repoURL string) (primary string,
 		}
 	}
 	return bestSlug, all
+}
+
+// ResolveTracks resolves canonical primary and full track lists using official nearhackathon.com
+// track assignments when present, selecting the highest-scoring official track as primary
+// (or honoring an explicit primaryOverride when valid) and falling back to ClassifyTracks if empty.
+func ResolveTracks(primaryOverride string, explicitTracks []string, name, tagline, description, repoURL string) (primary string, all []string) {
+	seen := make(map[string]struct{}, len(explicitTracks))
+	resolved := make([]string, 0, len(explicitTracks))
+	for _, raw := range explicitTracks {
+		if slug, ok := NormalizeTrackSlug(raw); ok {
+			if _, dup := seen[slug]; !dup {
+				seen[slug] = struct{}{}
+				resolved = append(resolved, slug)
+			}
+		}
+	}
+	if len(resolved) == 0 {
+		return ClassifyTracks(name, tagline, description, repoURL)
+	}
+
+	chosen := resolved[0]
+	if normOverride, ok := NormalizeTrackSlug(primaryOverride); ok {
+		if _, inOfficial := seen[normOverride]; inOfficial {
+			chosen = normOverride
+		}
+	} else if len(resolved) > 1 {
+		scores := scoreAllTracks(name, tagline, description, repoURL)
+		bestScore := -1.0
+		for _, slug := range resolved {
+			sc := scores[slug]
+			if sc > bestScore {
+				bestScore = sc
+				chosen = slug
+			}
+		}
+	}
+
+	ordered := make([]string, 0, len(resolved))
+	ordered = append(ordered, chosen)
+	for _, slug := range resolved {
+		if slug != chosen {
+			ordered = append(ordered, slug)
+		}
+	}
+	return chosen, ordered
 }

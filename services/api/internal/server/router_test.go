@@ -25,6 +25,7 @@ func setupTestAPI(t *testing.T) *API {
 	for _, mig := range []string{
 		"../../../../infra/d1/migrations/0001_init.sql",
 		"../../../../infra/d1/migrations/0002_visitors.sql",
+		"../../../../infra/d1/migrations/0003_claims_near_projects.sql",
 	} {
 		schema, err := os.ReadFile(mig)
 		if err != nil {

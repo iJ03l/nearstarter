@@ -6,7 +6,32 @@ import type {
   TrackMeta,
   TracksResponse,
   UserProfile,
+  XVerification,
 } from "./types";
+import {
+  buildNearBackupJson,
+  downloadNearBackupFile,
+  ensureNearKeypair,
+  generateAndStoreNearKeypair,
+  getStoredNearKeypair,
+  hasRealNearKeypairForActiveAccount,
+  importNearKeyBackup,
+  isKeyBackupExported,
+  markKeyBackupExported,
+  signNearAction,
+} from "./near-keys";
+
+export {
+  buildNearBackupJson,
+  downloadNearBackupFile,
+  ensureNearKeypair,
+  generateAndStoreNearKeypair,
+  getStoredNearKeypair,
+  hasRealNearKeypairForActiveAccount,
+  importNearKeyBackup,
+  isKeyBackupExported,
+  markKeyBackupExported,
+};
 
 const NEAR_ACCOUNT_KEY = "nearstarter_near_hex_account_v1";
 const USER_HANDLE_KEY = "nearstarter_judge_handle_v1";
@@ -44,9 +69,16 @@ export function getOrCreateJudgeIdentity(): { userId: string; handle: string; se
       seed: "default",
     };
   }
+  const storedKp = getStoredNearKeypair();
   let userId = (window.localStorage.getItem(NEAR_ACCOUNT_KEY) || "").trim().toLowerCase();
   if (!RE_HEX_64.test(userId)) {
-    userId = generateRandomNearHexAccount();
+    if (storedKp) {
+      userId = storedKp.nearAccountId;
+    } else {
+      userId = generateRandomNearHexAccount();
+      // Immediately bootstrap a real Ed25519 keypair asynchronously for brand-new visitors
+      void ensureNearKeypair();
+    }
     window.localStorage.setItem(NEAR_ACCOUNT_KEY, userId);
   }
 
@@ -75,53 +107,18 @@ export function saveLocalHandle(handle: string): void {
 
 export function exportJudgeBackup(): string {
   if (typeof window === "undefined") return "{}";
-  const { userId, handle } = getOrCreateJudgeIdentity();
-  return JSON.stringify(
-    {
-      app: "nearstarter",
-      nearAccountId: userId,
-      handle,
-      exportedAt: new Date().toISOString(),
-    },
-    null,
-    2
-  );
+  const { handle } = getOrCreateJudgeIdentity();
+  markKeyBackupExported();
+  return buildNearBackupJson(handle);
 }
 
-export function importJudgeBackup(raw: string): { success: boolean; accountId?: string; error?: string } {
-  if (typeof window === "undefined") return { success: false, error: "Window unavailable" };
-  const trimmed = raw.trim();
-  let accountId = "";
-  let handle = "";
-
-  if (RE_HEX_64.test(trimmed.toLowerCase())) {
-    accountId = trimmed.toLowerCase();
-  } else {
-    try {
-      const parsed = JSON.parse(trimmed);
-      if (parsed.nearAccountId && RE_HEX_64.test(String(parsed.nearAccountId).toLowerCase())) {
-        accountId = String(parsed.nearAccountId).toLowerCase();
-        handle = typeof parsed.handle === "string" ? parsed.handle.trim() : "";
-      }
-    } catch {
-      // invalid json
-    }
-  }
-
-  if (!accountId) {
-    return {
-      success: false,
-      error: "Invalid format: enter a 64-char hex NEAR account or a valid Nearstarter backup JSON.",
-    };
-  }
-
-  window.localStorage.setItem(NEAR_ACCOUNT_KEY, accountId);
-  if (handle) {
-    window.localStorage.setItem(USER_HANDLE_KEY, handle);
-  } else {
-    window.localStorage.setItem(USER_HANDLE_KEY, formatShortHexAccount(accountId));
-  }
-  return { success: true, accountId };
+export async function importJudgeBackup(raw: string): Promise<{
+  success: boolean;
+  accountId?: string;
+  hasPrivateKey?: boolean;
+  error?: string;
+}> {
+  return importNearKeyBackup(raw);
 }
 
 function buildIdentityHeaders(base?: HeadersInit): Headers {
@@ -146,13 +143,22 @@ async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
   });
   if (!res.ok) {
     const text = await res.text().catch(() => "");
-    throw new Error(text || `API error ${res.status}`);
+    let msg = text || `API error ${res.status}`;
+    try {
+      const parsed = JSON.parse(text) as { error?: string };
+      if (parsed && typeof parsed.error === "string" && parsed.error.trim()) {
+        msg = parsed.error.trim();
+      }
+    } catch {
+      // plain text error
+    }
+    throw new Error(msg);
   }
   return res.json() as Promise<T>;
 }
 
 export async function fetchFeed(params: {
-  mode?: "fyp" | "community" | "disputed";
+  mode?: "fyp" | "community" | "disputed" | "near-projects";
   track?: string;
   limit?: number;
   offset?: number;
@@ -280,6 +286,7 @@ export function sendEngagement(payload: {
 export async function fetchProfile(): Promise<{
   profile: UserProfile;
   votedProjects: Project[];
+  ownedProjects: Project[];
   trackAffinity: Record<string, number>;
 }> {
   return apiFetch("/profile");
@@ -302,3 +309,87 @@ export async function pingVisitors(): Promise<import("./types").VisitorStats> {
 export async function fetchVisitors(): Promise<import("./types").VisitorStats> {
   return apiFetch<import("./types").VisitorStats>("/visitors");
 }
+
+export async function createXChallenge(xHandle: string): Promise<{
+  verification: XVerification;
+  intentText: string;
+}> {
+  return apiFetch("/x/challenge", {
+    method: "POST",
+    body: JSON.stringify({ xHandle }),
+  });
+}
+
+export async function verifyXAccount(
+  xHandle: string,
+  tweetUrl: string,
+): Promise<{ verified: boolean; xHandle: string; profile: UserProfile }> {
+  return apiFetch("/x/verify", {
+    method: "POST",
+    body: JSON.stringify({ xHandle, tweetUrl }),
+  });
+}
+
+export async function claimProjectVideo(
+  slug: string,
+  payload: {
+    xHandle?: string;
+    newVideoUrl: string;
+    updatePitch?: string;
+    keysExported: boolean;
+  },
+): Promise<{
+  claimed: boolean;
+  originalSlug: string;
+  nearProject: Project;
+  ownerXHandle: string;
+  profile: UserProfile;
+}> {
+  const sig = await signNearAction("claim");
+  return apiFetch(`/projects/${encodeURIComponent(slug)}/claim`, {
+    method: "POST",
+    headers: {
+      "X-User-Id": sig.userId,
+      "X-Near-Signature": sig.signature,
+      "X-Near-Timestamp": sig.timestamp,
+    },
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function createNearProject(payload: {
+  name: string;
+  tagline?: string;
+  description?: string;
+  trackSlug?: string;
+  videoUrl: string;
+  repoUrl?: string;
+  demoUrl?: string;
+  xHandle?: string;
+  keysExported: boolean;
+}): Promise<{ project: Project; profile: UserProfile }> {
+  const sig = await signNearAction("create");
+  return apiFetch("/near-projects", {
+    method: "POST",
+    headers: {
+      "X-User-Id": sig.userId,
+      "X-Near-Signature": sig.signature,
+      "X-Near-Timestamp": sig.timestamp,
+    },
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function fetchNearProjects(params?: {
+  track?: string;
+  limit?: number;
+  offset?: number;
+}): Promise<FeedResponse> {
+  const sp = new URLSearchParams();
+  if (params?.track && params.track !== "all") sp.set("track", params.track);
+  if (params?.limit) sp.set("limit", String(params.limit));
+  if (params?.offset && params.offset > 0) sp.set("offset", String(params.offset));
+  const qs = sp.toString();
+  return apiFetch<FeedResponse>(`/near-projects${qs ? `?${qs}` : ""}`);
+}
+

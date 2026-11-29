@@ -62,7 +62,7 @@ func main() {
 			if d.ID == "" || d.Slug == "" {
 				continue
 			}
-			primaryTrack, allTracks := rubric.ClassifyTracks(d.Name, d.Tagline, d.Description, d.RepoURL)
+			primaryTrack, allTracks := rubric.ResolveTracks(d.PrimaryTrack, d.Tracks, d.Name, d.Tagline, d.Description, d.RepoURL)
 			p := &store.Project{
 				ID:             d.ID,
 				Slug:           d.Slug,

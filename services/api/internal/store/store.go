@@ -45,6 +45,13 @@ type Store interface {
 	GetUserActivity(ctx context.Context, userID string, limit int) ([]Project, error)
 	RecordVisitorPing(ctx context.Context, visitorID string) (*VisitorStats, error)
 	GetVisitorStats(ctx context.Context) (*VisitorStats, error)
+	CreateXVerificationChallenge(ctx context.Context, userID, xHandle string) (*XVerification, error)
+	GetXVerification(ctx context.Context, userID, xHandle string) (*XVerification, error)
+	CompleteXVerification(ctx context.Context, userID, xHandle, tweetURL string) (*UserProfile, error)
+	ClaimProjectAndCreateUpdate(ctx context.Context, original *Project, userID, xHandle, newVideoURL, updatePitch string, media *ProjectMedia) (*Project, error)
+	CreateNearProject(ctx context.Context, p *Project, media *ProjectMedia) (*Project, error)
+	ListNearProjects(ctx context.Context, trackSlug, userID string, limit, offset int) ([]Project, int, error)
+	ListOwnedProjects(ctx context.Context, userID string, limit int) ([]Project, error)
 }
 
 // SQLiteStore implements Store using database/sql backed by either pure-Go SQLite locally or native Cloudflare D1 in Workers.
@@ -123,7 +130,7 @@ func (s *SQLiteStore) BulkUpsertProjects(ctx context.Context, projects []loops.P
 		if p.ID == "" || p.Slug == "" {
 			continue
 		}
-		primaryTrack, allTracks := rubric.ClassifyTracks(p.Name, p.Tagline, p.Description, p.RepoURL)
+		primaryTrack, allTracks := rubric.ResolveTracks(p.PrimaryTrack, p.Tracks, p.Name, p.Tagline, p.Description, p.RepoURL)
 		shotsJSON := marshalOr(p.ScreenshotURLs, "[]")
 		linksJSON := marshalOr(p.Links, "[]")
 		teamJSON := marshalOr(p.Team, "[]")
@@ -182,7 +189,8 @@ const projectSelectCols = `
 	p.links_json, p.team_json, p.won_bounties_json, p.primary_track, p.tracks_json,
 	p.event_slug, p.event_name, p.loops_url, p.is_winner, p.enriched, p.submitted_at,
 	p.ai_score, p.human_correct_count, p.human_incorrect_count,
-	p.comments_count, p.impressions_count, p.total_watch_ms, p.shares_count
+	p.comments_count, p.impressions_count, p.total_watch_ms, p.shares_count,
+	p.owner_user_id, p.owner_x_handle, p.claimed_at, p.parent_project_slug
 `
 
 type scanner interface {
@@ -202,6 +210,7 @@ func scanProject(sc scanner) (Project, error) {
 		&p.EventSlug, &p.EventName, &p.LoopsURL, &isWin, &enr, &p.SubmittedAt,
 		&aiScore, &p.HumanCorrectCount, &p.HumanIncorrectCount,
 		&p.CommentsCount, &p.ImpressionsCount, &p.TotalWatchMS, &p.SharesCount,
+		&p.OwnerUserID, &p.OwnerXHandle, &p.ClaimedAt, &p.ParentProjectSlug,
 	)
 	if err != nil {
 		return p, err
@@ -285,7 +294,7 @@ func (s *SQLiteStore) ListCandidateProjects(ctx context.Context, trackSlug strin
 		rows, err = s.db.QueryContext(ctx, `
 			SELECT `+projectSelectCols+`
 			FROM projects p
-			WHERE p.primary_track = ? OR p.tracks_json LIKE ?
+			WHERE p.event_slug != 'near-projects' AND (p.primary_track = ? OR p.tracks_json LIKE ?)
 			ORDER BY
 				CASE WHEN p.ai_score IS NOT NULL THEN 0 ELSE 1 END,
 				(p.human_correct_count + p.human_incorrect_count + p.comments_count * 2) DESC,
@@ -297,6 +306,7 @@ func (s *SQLiteStore) ListCandidateProjects(ctx context.Context, trackSlug strin
 		rows, err = s.db.QueryContext(ctx, `
 			SELECT `+projectSelectCols+`
 			FROM projects p
+			WHERE p.event_slug != 'near-projects'
 			ORDER BY
 				CASE WHEN p.ai_score IS NOT NULL THEN 0 ELSE 1 END,
 				(p.human_correct_count + p.human_incorrect_count + p.comments_count * 2) DESC,
@@ -913,6 +923,7 @@ func (s *SQLiteStore) GetLeaderboard(ctx context.Context, sortBy, trackSlug, use
 			&p.EventSlug, &p.EventName, &p.LoopsURL, &isWin, &enr, &p.SubmittedAt,
 			&aiScore, &p.HumanCorrectCount, &p.HumanIncorrectCount,
 			&p.CommentsCount, &p.ImpressionsCount, &p.TotalWatchMS, &p.SharesCount,
+			&p.OwnerUserID, &p.OwnerXHandle, &p.ClaimedAt, &p.ParentProjectSlug,
 			&humanScore,
 		); err != nil {
 			return nil, 0, err
@@ -963,9 +974,9 @@ func (s *SQLiteStore) GetLeaderboard(ctx context.Context, sortBy, trackSlug, use
 
 func (s *SQLiteStore) GetTrackStats(ctx context.Context) ([]TrackStats, error) {
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT primary_track, COUNT(*), COUNT(ai_score), COALESCE(AVG(ai_score), 0)
-		FROM projects
-		GROUP BY primary_track
+		SELECT j.value, COUNT(DISTINCT p.id), COUNT(DISTINCT CASE WHEN p.ai_score IS NOT NULL THEN p.id END), COALESCE(AVG(p.ai_score), 0)
+		FROM projects p, json_each(p.tracks_json) j
+		GROUP BY j.value
 	`)
 	if err != nil {
 		return nil, err
@@ -1021,9 +1032,13 @@ func (s *SQLiteStore) GetOrCreateUserProfile(ctx context.Context, userID, handle
 
 	var p UserProfile
 	err := s.db.QueryRowContext(ctx, `
-		SELECT user_id, handle, avatar_color, xp, streak_days, votes_count, comments_count, last_active_date
+		SELECT user_id, handle, avatar_color, xp, streak_days, votes_count, comments_count, last_active_date,
+			x_handle, x_verified_at, x_verification_tweet_url
 		FROM user_profiles WHERE user_id = ?
-	`, userID).Scan(&p.UserID, &p.Handle, &p.AvatarColor, &p.XP, &p.StreakDays, &p.VotesCount, &p.CommentsCount, &p.LastActiveDate)
+	`, userID).Scan(
+		&p.UserID, &p.Handle, &p.AvatarColor, &p.XP, &p.StreakDays, &p.VotesCount, &p.CommentsCount, &p.LastActiveDate,
+		&p.XHandle, &p.XVerifiedAt, &p.XVerificationTweetURL,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -1106,6 +1121,7 @@ func (s *SQLiteStore) GetUserActivity(ctx context.Context, userID string, limit 
 			&p.EventSlug, &p.EventName, &p.LoopsURL, &isWin, &enr, &p.SubmittedAt,
 			&aiScore, &p.HumanCorrectCount, &p.HumanIncorrectCount,
 			&p.CommentsCount, &p.ImpressionsCount, &p.TotalWatchMS, &p.SharesCount,
+			&p.OwnerUserID, &p.OwnerXHandle, &p.ClaimedAt, &p.ParentProjectSlug,
 			&userVerdict,
 		); err != nil {
 			return nil, err

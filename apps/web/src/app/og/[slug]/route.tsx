@@ -173,7 +173,13 @@ export async function GET(
               textTransform: "uppercase",
             }}
           >
-            {trackName}
+            {(() => {
+              const unique = new Set<string>(
+                [proj?.primaryTrack, ...(proj?.tracks ?? [])].filter((s): s is string => Boolean(s)),
+              );
+              const extraCount = Math.max(0, unique.size - 1);
+              return extraCount > 0 ? `${trackName} +${extraCount}` : trackName;
+            })()}
           </div>
         </div>
 

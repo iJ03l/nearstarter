@@ -68,6 +68,8 @@ type ProjectDetail struct {
 	IsWinner       bool         `json:"isWinner"`
 	LoopsURL       string       `json:"loopsUrl"`
 	Enriched       bool         `json:"enriched"`
+	PrimaryTrack   string       `json:"primaryTrack,omitempty"`
+	Tracks         []string     `json:"tracks,omitempty"`
 }
 
 // ListPageResult holds one page of project rows plus pagination totals.

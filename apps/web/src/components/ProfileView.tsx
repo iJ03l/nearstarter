@@ -13,14 +13,22 @@ import {
   KeyRound,
   Download,
   Upload,
+  Rocket,
+  ShieldAlert,
+  CheckCircle2,
 } from "lucide-react";
 import type { Project, UserProfile } from "@/lib/types";
 import {
+  downloadNearBackupFile,
+  ensureNearKeypair,
   exportJudgeBackup,
   fetchProfile,
   formatShortHexAccount,
   getOrCreateJudgeIdentity,
+  getStoredNearKeypair,
+  hasRealNearKeypairForActiveAccount,
   importJudgeBackup,
+  isKeyBackupExported,
   updateProfile,
 } from "@/lib/api";
 import { levelFromXP, scoreColor } from "@/lib/format";
@@ -29,15 +37,20 @@ import { NearstarterMascot } from "./BrandLogo";
 interface ProfileViewProps {
   onJumpToProject: (project: Project) => void;
   onProfileUpdated: (profile: UserProfile) => void;
+  onOpenClaimModal?: (mode: "claim" | "new") => void;
 }
 
 const AVATAR_COLORS = ["#58CC02", "#1CB0F6", "#FFC800", "#CE82FF", "#FF4B4B", "#FF9600"];
 
-export function ProfileView({ onJumpToProject, onProfileUpdated }: ProfileViewProps) {
+export function ProfileView({ onJumpToProject, onProfileUpdated, onOpenClaimModal }: ProfileViewProps) {
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [hexAccount, setHexAccount] = useState("");
+  const [publicKey, setPublicKey] = useState("");
+  const [hasRealKey, setHasRealKey] = useState(false);
+  const [keyBackedUp, setKeyBackedUp] = useState(false);
   const [copiedHex, setCopiedHex] = useState(false);
   const [voted, setVoted] = useState<Project[]>([]);
+  const [owned, setOwned] = useState<Project[]>([]);
   const [handleInput, setHandleInput] = useState("");
   const [color, setColor] = useState("#58CC02");
   const [saving, setSaving] = useState(false);
@@ -48,15 +61,27 @@ export function ProfileView({ onJumpToProject, onProfileUpdated }: ProfileViewPr
   const [importErr, setImportErr] = useState("");
   const [importSuccess, setImportSuccess] = useState("");
   const [exportedMsg, setExportedMsg] = useState("");
+  const [downloadedMsg, setDownloadedMsg] = useState("");
 
-  useEffect(() => {
+  const syncLocalKeyState = () => {
     const id = getOrCreateJudgeIdentity();
     setHexAccount(id.userId);
+    const kp = getStoredNearKeypair();
+    const real = hasRealNearKeypairForActiveAccount();
+    setHasRealKey(real);
+    setPublicKey(real && kp ? kp.publicKey : "");
+    setKeyBackedUp(isKeyBackupExported(id.userId));
+  };
+
+  useEffect(() => {
+    syncLocalKeyState();
+    const id = getOrCreateJudgeIdentity();
     setHandleInput(id.handle);
     void fetchProfile()
       .then((res) => {
         setProfile(res.profile);
         setVoted(res.votedProjects);
+        setOwned(res.ownedProjects || []);
         setHandleInput(res.profile.handle);
         setColor(res.profile.avatarColor || "#58CC02");
         onProfileUpdated(res.profile);
@@ -71,8 +96,34 @@ export function ProfileView({ onJumpToProject, onProfileUpdated }: ProfileViewPr
     setTimeout(() => setCopiedHex(false), 1800);
   };
 
+  const handleUpgradeKeypair = async () => {
+    const kp = await ensureNearKeypair();
+    setHexAccount(kp.nearAccountId);
+    setPublicKey(kp.publicKey);
+    setHasRealKey(true);
+    setKeyBackedUp(isKeyBackupExported(kp.nearAccountId));
+    try {
+      const res = await fetchProfile();
+      setProfile(res.profile);
+      setVoted(res.votedProjects);
+      setOwned(res.ownedProjects || []);
+      onProfileUpdated(res.profile);
+    } catch {
+      // ok
+    }
+  };
+
+  const handleDownloadBackup = () => {
+    const { handle } = getOrCreateJudgeIdentity();
+    downloadNearBackupFile(handle);
+    setKeyBackedUp(true);
+    setDownloadedMsg("Downloaded!");
+    setTimeout(() => setDownloadedMsg(""), 2200);
+  };
+
   const handleExport = () => {
     const backupJson = exportJudgeBackup();
+    setKeyBackedUp(true);
     if (navigator.clipboard) {
       void navigator.clipboard.writeText(backupJson);
       setExportedMsg("Copied JSON!");
@@ -84,19 +135,20 @@ export function ProfileView({ onJumpToProject, onProfileUpdated }: ProfileViewPr
     e.preventDefault();
     setImportErr("");
     setImportSuccess("");
-    const result = importJudgeBackup(importInput);
+    const result = await importJudgeBackup(importInput);
     if (!result.success || !result.accountId) {
-      setImportErr(result.error || "Invalid 64-character hex NEAR account or backup JSON format.");
+      setImportErr(result.error || "Invalid backup JSON, ed25519 private key, or 64-character hex NEAR account.");
       return;
     }
+    syncLocalKeyState();
     const currentIdentity = getOrCreateJudgeIdentity();
-    setHexAccount(currentIdentity.userId);
     setHandleInput(currentIdentity.handle);
-    setImportSuccess("Account restored!");
+    setImportSuccess(result.hasPrivateKey ? "Keypair restored!" : "Account restored (read-only hex).");
     try {
       const res = await fetchProfile();
       setProfile(res.profile);
       setVoted(res.votedProjects);
+      setOwned(res.ownedProjects || []);
       setHandleInput(res.profile.handle);
       setColor(res.profile.avatarColor || "#58CC02");
       onProfileUpdated(res.profile);
@@ -269,22 +321,62 @@ export function ProfileView({ onJumpToProject, onProfileUpdated }: ProfileViewPr
           <div className="mt-5 border-t border-[#20323C] pt-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#9EB3BF]">
-                  Account Backup & Import
+                <div className="flex flex-wrap items-center gap-2">
+                  <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#9EB3BF]">
+                    NEAR Keypair Backup &amp; Import
+                  </p>
+                  {hasRealKey ? (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-[#58CC02]/15 px-2 py-0.5 text-[10px] font-extrabold text-[#89E219]">
+                      <CheckCircle2 className="size-3" /> Ed25519 Keypair
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-[#FFC800]/15 px-2 py-0.5 text-[10px] font-extrabold text-[#FFC800]">
+                      <ShieldAlert className="size-3" /> Legacy Hex (No Private Key)
+                    </span>
+                  )}
+                  {profile?.xHandle && (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-[#1CB0F6]/15 px-2 py-0.5 text-[10px] font-extrabold text-[#7AD9FF]">
+                      ✓ 𝕏 @{profile.xHandle}
+                    </span>
+                  )}
+                </div>
+                <p className="mt-0.5 text-[11.5px] font-semibold text-[#6C8493]">
+                  Keys are generated locally and NEVER stored on our server — export &amp; save before claiming videos.
                 </p>
-                <p className="text-[11.5px] font-semibold text-[#6C8493]">
-                  Transfer your votes, streak, and XP between devices or wallets
-                </p>
+                {publicKey && (
+                  <p className="font-mono-code mt-1 truncate text-[10.5px] text-[#5F7886]">
+                    {publicKey}
+                  </p>
+                )}
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                {!hasRealKey && (
+                  <button
+                    type="button"
+                    onClick={() => void handleUpgradeKeypair()}
+                    className="btn-duo btn-duo-yellow h-9 gap-1.5 px-3 text-[12px]"
+                  >
+                    <KeyRound className="size-3.5" />
+                    <span>Generate Real Keypair</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={handleDownloadBackup}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-xl border-2 border-[#FFC800]/50 bg-[#FFC800]/10 px-3 text-[12px] font-extrabold text-[#FFD94A] transition hover:border-[#FFC800] hover:bg-[#FFC800]/20"
+                  title="Download your NEAR keypair backup as a .json file"
+                >
+                  <Download className="size-3.5" />
+                  <span>{downloadedMsg || (keyBackedUp ? "Download Key (.json)" : "Save Key (.json)")}</span>
+                </button>
                 <button
                   type="button"
                   onClick={handleExport}
                   className="inline-flex h-9 items-center gap-1.5 rounded-xl border-2 border-[#2A3E49] bg-[#0E171D] px-3 text-[12px] font-extrabold text-[#9EB3BF] transition hover:border-[#58CC02] hover:text-white"
-                  title="Export account JSON backup to clipboard"
+                  title="Copy backup JSON to clipboard"
                 >
-                  <Download className="size-3.5" />
-                  <span>{exportedMsg || "Export Backup"}</span>
+                  <Copy className="size-3.5" />
+                  <span>{exportedMsg || "Copy JSON"}</span>
                 </button>
                 <button
                   type="button"
@@ -301,7 +393,7 @@ export function ProfileView({ onJumpToProject, onProfileUpdated }: ProfileViewPr
             {showImport && (
               <form onSubmit={handleImportSubmit} className="mt-3 space-y-2 rounded-2xl border-2 border-[#2A3E49] bg-[#0E171D] p-3">
                 <p className="text-[11px] font-bold text-[#A5BAC6]">
-                  Paste your 64-character NEAR hex account or exported backup JSON:
+                  Paste your exported Nearstarter backup JSON, <code className="text-[#7AD9FF]">ed25519:...</code> private key, or 64-char hex account:
                 </p>
                 <textarea
                   value={importInput}
@@ -310,7 +402,7 @@ export function ProfileView({ onJumpToProject, onProfileUpdated }: ProfileViewPr
                     setImportErr("");
                   }}
                   rows={2}
-                  placeholder="e.g. 7c3f8e... or { &quot;nearAccountId&quot;: &quot;...&quot; }"
+                  placeholder='ed25519:... or { "nearAccountId": "...", "privateKey": "ed25519:..." }'
                   className="font-mono-code w-full rounded-xl border-2 border-[#2A3E49] bg-[#131F24] p-2.5 text-[12px] font-bold text-white placeholder:text-[#526976] focus:border-[#1CB0F6] focus:outline-none"
                 />
                 {importErr && (
@@ -340,14 +432,81 @@ export function ProfileView({ onJumpToProject, onProfileUpdated }: ProfileViewPr
               </form>
             )}
 
-            {/* Zero Gas Sponsorship Notice */}
-            <div className="mt-3 rounded-xl bg-[#58CC02]/8 border border-[#58CC02]/25 p-2.5 flex items-start gap-2">
-              <span className="text-sm">⚡</span>
-              <p className="text-[11px] font-semibold text-[#A5BAC6] leading-relaxed">
-                <strong className="text-white">Zero Gas Needed:</strong> Your 64-character account is a native NEAR implicit account. Nearstarter manages all voting, streaks, and comments gaslessly on our high-speed edge layer—no crypto balance or sponsor transaction required to participate.
+            {/* Self-Custody + Zero Gas Notice */}
+            <div className="mt-3 flex items-start gap-2 rounded-xl border border-[#FFC800]/25 bg-[#FFC800]/8 p-2.5">
+              <ShieldAlert className="mt-0.5 size-4 shrink-0 text-[#FFC800]" />
+              <p className="text-[11px] font-semibold leading-relaxed text-[#A5BAC6]">
+                <strong className="text-white">Self-Custody &amp; Zero Gas:</strong> Your Ed25519 private key stays strictly in your browser and is <strong className="text-[#FFC800]">never stored on our servers</strong>. Export &amp; save your key backup before claiming videos or launching on NEAR Projects.
               </p>
             </div>
           </div>
+        </div>
+
+        {/* Claimed Videos & Launched NEAR Projects */}
+        <div className="rounded-3xl border-2 border-[#2A3E49] bg-[#131F24] p-5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="font-display text-[19px] font-bold text-white">
+                Your Claimed &amp; Launched NEAR Projects ({owned.length})
+              </h2>
+              <p className="text-[12px] font-semibold text-[#9EB3BF]">
+                {profile?.xHandle
+                  ? `Verified on 𝕏 as @${profile.xHandle}`
+                  : "Connect the 𝕏 account you posted with to claim videos or start a new NEAR project."}
+              </p>
+            </div>
+            {onOpenClaimModal && (
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => onOpenClaimModal("claim")}
+                  className="btn-duo btn-duo-green h-9 gap-1.5 px-3 text-[12px]"
+                >
+                  <Rocket className="size-3.5" />
+                  <span>Claim Video</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onOpenClaimModal("new")}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-xl border-2 border-[#00EC97]/45 bg-[#00EC97]/10 px-3 text-[12px] font-extrabold text-[#00EC97] transition hover:bg-[#00EC97]/20"
+                >
+                  <span>+ New Project</span>
+                </button>
+              </div>
+            )}
+          </div>
+
+          {owned.length === 0 ? (
+            <p className="mt-3 text-[13px] font-semibold text-[#9EB3BF]">
+              No claimed or launched NEAR projects yet. Export your keys, verify your 𝕏 handle, and publish a new 𝕏 video link!
+            </p>
+          ) : (
+            <div className="mt-3 space-y-2">
+              {owned.map((p) => (
+                <button
+                  key={p.id}
+                  type="button"
+                  onClick={() => onJumpToProject(p)}
+                  className="flex w-full items-center justify-between gap-3 rounded-2xl border-2 border-[#20323C] bg-[#0E171D] px-3.5 py-2.5 text-left transition hover:border-[#00EC97]"
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-2">
+                      <p className="truncate font-display text-[15px] font-bold text-white">
+                        {p.name}
+                      </p>
+                      <span className="shrink-0 rounded-full bg-[#00EC97]/15 px-2 py-0.5 text-[10px] font-black text-[#00EC97]">
+                        {p.eventSlug === "near-projects" ? "NEAR Projects" : "Claimed"}
+                      </span>
+                    </div>
+                    <p className="mt-0.5 truncate text-[11.5px] font-semibold text-[#9EB3BF]">
+                      @{p.ownerXHandle || profile?.xHandle} · {p.tagline || p.description}
+                    </p>
+                  </div>
+                  <Play className="size-4 shrink-0 text-[#00EC97]" />
+                </button>
+              ))}
+            </div>
+          )}
         </div>
 
         {/* Voted Projects History */}

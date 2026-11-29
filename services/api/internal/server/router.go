@@ -52,7 +52,7 @@ func (a *API) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// CORS headers for local dev & Cloudflare Worker cross-origin support
 	w.Header().Set("Access-Control-Allow-Origin", "*")
 	w.Header().Set("Access-Control-Allow-Methods", "GET, HEAD, POST, PATCH, OPTIONS")
-	w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Range, X-User-Id, X-User-Handle, X-User-Handle-Uri, Authorization")
+	w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Range, X-User-Id, X-User-Handle, X-User-Handle-Uri, X-Near-Signature, X-Near-Timestamp, Authorization")
 	if r.Method == http.MethodOptions {
 		w.WriteHeader(http.StatusNoContent)
 		return
@@ -66,11 +66,16 @@ func (a *API) registerRoutes() {
 	a.mux.HandleFunc("GET /api/feed", a.handleFeed)
 	a.mux.HandleFunc("GET /api/community", a.handleLeading)
 	a.mux.HandleFunc("GET /api/leading", a.handleLeading)
+	a.mux.HandleFunc("GET /api/near-projects", a.handleListNearProjects)
+	a.mux.HandleFunc("POST /api/near-projects", a.handleCreateNearProject)
+	a.mux.HandleFunc("POST /api/x/challenge", a.handleCreateXChallenge)
+	a.mux.HandleFunc("POST /api/x/verify", a.handleVerifyX)
 	a.mux.HandleFunc("GET /api/tracks", a.handleTracks)
 	a.mux.HandleFunc("GET /api/rubric", a.handleRubric)
 	a.mux.HandleFunc("GET /api/search", a.handleSearch)
 	a.mux.HandleFunc("GET /api/projects/{slug}", a.handleGetProject)
 	a.mux.HandleFunc("GET /api/projects/{slug}/media", a.handleGetProjectMedia)
+	a.mux.HandleFunc("POST /api/projects/{slug}/claim", a.handleClaimProject)
 	a.mux.HandleFunc("GET /api/media/stream", a.media.HandleStreamProxy)
 	a.mux.HandleFunc("HEAD /api/media/stream", a.media.HandleStreamProxy)
 	a.mux.HandleFunc("POST /api/projects/{slug}/verdict", a.handleVerdict)
@@ -168,6 +173,11 @@ func (a *API) handleFeed(w http.ResponseWriter, r *http.Request) {
 	limit := parseIntParam(q.Get("limit"), 8, 1, 20)
 	offset := parseIntParam(q.Get("offset"), 0, 0, 10000)
 	pinSlug := strings.TrimSpace(q.Get("pin"))
+
+	if mode == "near-projects" {
+		a.handleListNearProjects(w, r)
+		return
+	}
 
 	if mode == "community" || mode == "leading" {
 		sortBy := q.Get("sort")
@@ -597,11 +607,13 @@ func (a *API) handleGetProfile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	activity, _ := a.store.GetUserActivity(r.Context(), userID, 25)
+	owned, _ := a.store.ListOwnedProjects(r.Context(), userID, 25)
 	signals, _ := a.store.GetUserSignalSummary(r.Context(), userID)
 
 	writeJSON(w, http.StatusOK, map[string]any{
 		"profile":       profile,
 		"votedProjects": activity,
+		"ownedProjects": owned,
 		"trackAffinity": signals.TrackAffinity,
 	})
 }

@@ -29,13 +29,13 @@ export function TracksView({
         {/* Header */}
         <div className="rounded-3xl border-2 border-[#2A3E49] bg-[#131F24] p-5 sm:p-6">
           <div className="inline-flex items-center gap-1.5 rounded-full bg-[#58CC02]/15 px-3 py-1 text-[11px] font-black uppercase tracking-[0.12em] text-[#58CC02]">
-            <Compass className="size-3.5" /> Official Loops.house Tracks & Criteria
+            <Compass className="size-3.5" /> Official NEAR Hackathon Tracks & Criteria
           </div>
           <h1 className="mt-2 font-display text-[28px] font-bold text-white sm:text-[34px]">
             13 NEAR Hackathon Tracks · $250,000 Pool
           </h1>
           <p className="mt-1 text-[13.5px] font-semibold text-[#9EB3BF]">
-            Every demo is auto-categorized from its submission and repo (Loops.house public pages do not publish track tags per project) and scored against these official NEAR Hackathon criteria.
+            Official track assignments are synced from nearhackathon.com (including multi-track entries), and every demo is scored against these NEAR Hackathon criteria.
           </p>
 
           {/* Grand Prize Banner */}

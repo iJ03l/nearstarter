@@ -1,17 +1,19 @@
 "use client";
 
 import React from "react";
-import { ChevronRight, Github, Globe } from "lucide-react";
+import { CheckCircle2, ChevronRight, Github, Globe, Rocket } from "lucide-react";
 import type { Project, TrackMeta } from "@/lib/types";
 import { builderHandle, scoreColor } from "@/lib/format";
 import { NearstarterMascot } from "./BrandLogo";
 import { ActionRail } from "./ActionRail";
 import { XMediaPlayer, hasPlayableMedia } from "./XMediaPlayer";
+import { TrackBadges } from "./TrackBadges";
 import { sendEngagement } from "@/lib/api";
 
 interface ProjectReelCardProps {
   project: Project;
   track: TrackMeta;
+  trackBySlug: Map<string, TrackMeta>;
   isActive: boolean;
   isNearActive: boolean;
   muted: boolean;
@@ -20,6 +22,8 @@ interface ProjectReelCardProps {
   onOpenComments: (project: Project) => void;
   onOpenRubric: (project: Project) => void;
   onShare: (project: Project) => void;
+  onSelectTrack?: (slug: string) => void;
+  onClaimProject?: (project: Project) => void;
   voting?: boolean;
   rankBadge?: string;
   xpPop?: { key: number; label: string } | null;
@@ -32,6 +36,7 @@ interface ProjectReelCardProps {
 export function ProjectReelCard({
   project,
   track,
+  trackBySlug,
   isActive,
   isNearActive,
   muted,
@@ -40,6 +45,8 @@ export function ProjectReelCard({
   onOpenComments,
   onOpenRubric,
   onShare,
+  onSelectTrack,
+  onClaimProject,
   voting = false,
   rankBadge,
   xpPop = null,
@@ -164,17 +171,42 @@ export function ProjectReelCard({
             <ChevronRight className="size-3 shrink-0 text-white/75" />
           </button>
 
-          {/* Builder Handle + Track Tag */}
+          {/* Builder Handle + Track Tag + Claim Status/CTA */}
           <div className="flex flex-wrap items-center gap-1.5 text-[11.5px]">
             <span className="font-extrabold text-white drop-shadow-[0_1px_3px_rgba(0,0,0,0.9)]">
-              {builderHandle(project.team)}
+              {project.ownerXHandle ? `@${project.ownerXHandle}` : builderHandle(project.team)}
             </span>
-            <span
-              className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[9.5px] font-black uppercase tracking-wide text-[#0B1C04]"
-              style={{ backgroundColor: track.color }}
-            >
-              {track.emoji} {track.name}
-            </span>
+            <TrackBadges
+              primaryTrack={project.primaryTrack}
+              tracks={project.tracks}
+              trackBySlug={trackBySlug}
+              fallbackTrack={track}
+              variant="overlay"
+              popoverPlacement="top"
+              alignPopover="left"
+              onSelectTrack={onSelectTrack}
+            />
+            {project.eventSlug === "near-projects" ? (
+              <span className="inline-flex items-center gap-1 rounded-full border border-[#00EC97]/50 bg-[#00EC97]/20 px-2 py-0.5 text-[9.5px] font-black uppercase tracking-wide text-[#00EC97] backdrop-blur-md">
+                <Rocket className="size-2.5" />
+                {project.parentProjectSlug ? "Claimed Update" : "NEAR Project"}
+              </span>
+            ) : project.ownerXHandle ? (
+              <span className="inline-flex items-center gap-1 rounded-full border border-[#58CC02]/45 bg-[#58CC02]/20 px-2 py-0.5 text-[9.5px] font-black uppercase tracking-wide text-[#89E219] backdrop-blur-md">
+                <CheckCircle2 className="size-2.5" /> Claimed
+              </span>
+            ) : onClaimProject ? (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onClaimProject(project);
+                }}
+                className="pointer-events-auto inline-flex items-center gap-1 rounded-full border border-white/25 bg-black/55 px-2 py-0.5 text-[9.5px] font-black uppercase tracking-wide text-[#00EC97] backdrop-blur-md transition hover:border-[#00EC97] hover:bg-[#00EC97]/20"
+              >
+                <Rocket className="size-2.5" /> Claim
+              </button>
+            ) : null}
           </div>
 
           {/* Project Title + 1-Line Pitch (tappable for full overview & rubric) */}

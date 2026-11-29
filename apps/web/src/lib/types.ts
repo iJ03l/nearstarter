@@ -103,6 +103,10 @@ export interface Project {
   impressionsCount: number;
   totalWatchMs: number;
   sharesCount: number;
+  ownerUserId?: string;
+  ownerXHandle?: string;
+  claimedAt?: string;
+  parentProjectSlug?: string;
   aiJudgement?: AIJudgement | null;
   media?: ProjectMedia | null;
   userVerdict?: "" | "correct" | "incorrect";
@@ -121,6 +125,7 @@ export interface TrackCriterionMeta {
 export interface TrackMeta {
   slug: string;
   shortId: string;
+  code?: string;
   name: string;
   prize1stUsd: number;
   prize2ndUsd: number;
@@ -171,6 +176,19 @@ export interface UserProfile {
   commentsCount: number;
   consensusMatch: number;
   lastActiveDate: string;
+  xHandle?: string;
+  xVerifiedAt?: string;
+  xVerificationTweetUrl?: string;
+}
+
+export interface XVerification {
+  userId: string;
+  xHandle: string;
+  code: string;
+  status: "pending" | "verified";
+  tweetUrl?: string;
+  createdAt: string;
+  verifiedAt?: string;
 }
 
 export interface LeaderboardEntry {

@@ -19,11 +19,12 @@ import (
 )
 
 var (
-	reXStatus   = regexp.MustCompile(`(?i)https?://(?:www\.|mobile\.)?(?:x\.com|twitter\.com)/(?:[^/\s]+|i/web)/status/(\d+)`)
-	reYouTube   = regexp.MustCompile(`(?i)(?:youtu\.be/|youtube\.com/(?:watch\?[^#\s]*v=|shorts/|embed/))([A-Za-z0-9_-]{11})`)
-	reVidRes    = regexp.MustCompile(`/(\d{2,4})x(\d{2,4})/`)
-	reGitHubVid = regexp.MustCompile(`(?i)^https?://github\.com/([^/]+)/([^/]+)/blob/(.+\.(?:mp4|webm|mov))(?:\?.*)?$`)
-	reDirectVid = regexp.MustCompile(`(?i)\.(?:mp4|webm|mov)(?:\?.*)?$`)
+	reXStatus       = regexp.MustCompile(`(?i)https?://(?:www\.|mobile\.)?(?:x\.com|twitter\.com)/(?:[^/\s]+|i/web)/status/(\d+)`)
+	reXStatusHandle = regexp.MustCompile(`(?i)https?://(?:www\.|mobile\.)?(?:x\.com|twitter\.com)/([A-Za-z0-9_]{1,15})/status/(\d+)`)
+	reYouTube       = regexp.MustCompile(`(?i)(?:youtu\.be/|youtube\.com/(?:watch\?[^#\s]*v=|shorts/|embed/))([A-Za-z0-9_-]{11})`)
+	reVidRes        = regexp.MustCompile(`/(\d{2,4})x(\d{2,4})/`)
+	reGitHubVid     = regexp.MustCompile(`(?i)^https?://github\.com/([^/]+)/([^/]+)/blob/(.+\.(?:mp4|webm|mov))(?:\?.*)?$`)
+	reDirectVid     = regexp.MustCompile(`(?i)\.(?:mp4|webm|mov)(?:\?.*)?$`)
 )
 
 var allowedStreamHosts = map[string]bool{
@@ -48,6 +49,8 @@ type Resolver struct {
 
 	flightMu sync.Mutex
 	inflight map[string]*inflightCall
+
+	tweetResolveOverride func(ctx context.Context, rawURL string) (*store.ProjectMedia, error)
 }
 
 func NewResolver(st store.Store) *Resolver {
@@ -56,6 +59,11 @@ func NewResolver(st store.Store) *Resolver {
 		memCache: make(map[string]*store.ProjectMedia),
 		inflight: make(map[string]*inflightCall),
 	}
+}
+
+// SetTweetResolverFunc installs an override resolver for ResolveTweetURL (used in tests).
+func (r *Resolver) SetTweetResolverFunc(fn func(ctx context.Context, rawURL string) (*store.ProjectMedia, error)) {
+	r.tweetResolveOverride = fn
 }
 
 // BuildEmbedURL returns the official dark-themed X Tweet iframe embed URL.
@@ -668,3 +676,79 @@ func cleanURL(raw string) string {
 	u.Fragment = ""
 	return u.String()
 }
+
+// NormalizeXHandle strips leading @ and lowercases a valid X/Twitter username.
+func NormalizeXHandle(raw string) string {
+	h := strings.TrimSpace(raw)
+	h = strings.TrimPrefix(h, "@")
+	h = strings.ToLower(strings.TrimSpace(h))
+	if len(h) == 0 || len(h) > 15 {
+		return ""
+	}
+	for _, ch := range h {
+		if !((ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch == '_') {
+			return ""
+		}
+	}
+	return h
+}
+
+// ExtractTweetID extracts the numeric status ID from an x.com or twitter.com status URL.
+func ExtractTweetID(rawURL string) string {
+	if m := reXStatus.FindStringSubmatch(strings.TrimSpace(rawURL)); len(m) == 2 {
+		return m[1]
+	}
+	return ""
+}
+
+// ExtractXHandleFromURL extracts the lowercase X username from https://x.com/<handle>/status/<id>.
+func ExtractXHandleFromURL(rawURL string) string {
+	if m := reXStatusHandle.FindStringSubmatch(strings.TrimSpace(rawURL)); len(m) == 3 {
+		h := strings.ToLower(m[1])
+		if h == "i" || h == "web" {
+			return ""
+		}
+		return NormalizeXHandle(h)
+	}
+	return ""
+}
+
+// ResolveTweetURL fetches live metadata (author handle, tweet text, playable video/photo) for an X status URL.
+func (r *Resolver) ResolveTweetURL(ctx context.Context, rawURL string) (*store.ProjectMedia, error) {
+	if r.tweetResolveOverride != nil {
+		return r.tweetResolveOverride(ctx, rawURL)
+	}
+	tid := ExtractTweetID(rawURL)
+	if tid == "" {
+		return nil, fmt.Errorf("invalid X/Twitter status URL")
+	}
+	base := &store.ProjectMedia{
+		Kind:     "x_post",
+		TweetID:  tid,
+		XURL:     cleanURL(rawURL),
+		EmbedURL: BuildEmbedURL(tid),
+	}
+	if syn, ok := r.fetchSyndication(ctx, base); ok {
+		if syn.Kind == "x_video" || syn.Kind == "x_photo" {
+			return syn, nil
+		}
+		if fx, fxOK := r.fetchFxTwitter(ctx, base); fxOK && (fx.Kind == "x_video" || fx.Kind == "x_photo") {
+			if fx.TweetText == "" {
+				fx.TweetText = syn.TweetText
+			}
+			if fx.AuthorHandle == "" {
+				fx.AuthorHandle = syn.AuthorHandle
+			}
+			return fx, nil
+		}
+		return syn, nil
+	}
+	if fx, ok := r.fetchFxTwitter(ctx, base); ok {
+		return fx, nil
+	}
+	if vx, ok := r.fetchVxTwitter(ctx, base); ok {
+		return vx, nil
+	}
+	return nil, fmt.Errorf("could not verify X post right now — make sure the post is public and try again")
+}
+
