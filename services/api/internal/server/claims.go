@@ -172,10 +172,12 @@ func (a *API) handleVerifyX(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	linked, _ := a.store.AutoLinkProjectsByXHandle(ctx, userID, handle)
 	writeJSON(w, http.StatusOK, map[string]any{
-		"verified": true,
-		"xHandle":  handle,
-		"profile":  profile,
+		"verified":       true,
+		"xHandle":        handle,
+		"profile":        profile,
+		"linkedProjects": linked,
 	})
 }
 
@@ -219,6 +221,7 @@ func (a *API) verifyOrInlineConnectX(ctx context.Context, userID, requestedHandl
 		if err != nil {
 			return "", nil, http.StatusInternalServerError, err.Error()
 		}
+		_, _ = a.store.AutoLinkProjectsByXHandle(ctx, userID, tweetAuthor)
 		return tweetAuthor, updated, 0, ""
 	}
 
@@ -334,6 +337,7 @@ func (a *API) handleCreateNearProject(w http.ResponseWriter, r *http.Request) {
 		Tagline      string `json:"tagline"`
 		Description  string `json:"description"`
 		TrackSlug    string `json:"trackSlug"`
+		Ecosystem    string `json:"ecosystem"` // "near" | "outside"
 		VideoURL     string `json:"videoUrl"`
 		RepoURL      string `json:"repoUrl"`
 		DemoURL      string `json:"demoUrl"`
@@ -393,6 +397,11 @@ func (a *API) handleCreateNearProject(w http.ResponseWriter, r *http.Request) {
 		demoURL = videoURL
 	}
 
+	eventName := "NEAR PROJECTS"
+	if strings.EqualFold(strings.TrimSpace(req.Ecosystem), "outside") {
+		eventName = "OUTSIDE NEAR"
+	}
+
 	proj := &store.Project{
 		Name:         name,
 		Tagline:      tagline,
@@ -403,6 +412,7 @@ func (a *API) handleCreateNearProject(w http.ResponseWriter, r *http.Request) {
 		VideoURL:     videoURL,
 		PrimaryTrack: track.Slug,
 		Tracks:       []string{track.Slug},
+		EventName:    eventName,
 		OwnerUserID:  userID,
 		OwnerXHandle: verifiedHandle,
 	}
@@ -416,10 +426,12 @@ func (a *API) handleCreateNearProject(w http.ResponseWriter, r *http.Request) {
 	if refreshed, err := a.store.GetOrCreateUserProfile(ctx, userID, ""); err == nil && refreshed != nil {
 		profile = refreshed
 	}
+	linked, _ := a.store.ListOwnedProjects(ctx, userID, 50)
 
 	writeJSON(w, http.StatusCreated, map[string]any{
-		"project": created,
-		"profile": profile,
+		"project":        created,
+		"profile":        profile,
+		"linkedProjects": linked,
 	})
 }
 

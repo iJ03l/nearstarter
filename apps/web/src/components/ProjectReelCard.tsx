@@ -141,37 +141,55 @@ export function ProjectReelCard({
 
         {/* MINIMAL TIKTOK-EXACT BOTTOM-LEFT FLOATING OVERLAY (never squeezes the video!) */}
         <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 bg-gradient-to-t from-black/80 via-black/35 to-transparent px-3.5 pb-3.5 pt-10 pr-[60px] md:px-5 md:pb-5 md:pr-5">
-          {/* 1-Line Clickable AI Judge Verdict Pill */}
-          <button
-            type="button"
-            onClick={() => {
-              sendEngagement({
-                projectId: project.id,
-                eventType: "deep_inspect",
-                trackSlug: project.primaryTrack,
-              });
-              onOpenRubric(project);
-            }}
-            className="pointer-events-auto mb-1.5 inline-flex max-w-full items-center gap-1.5 rounded-full border border-white/20 bg-black/55 py-0.5 pl-1 pr-2 text-left backdrop-blur-md transition hover:border-[#58CC02]"
-          >
-            {rankBadge && (
-              <span className="rounded-full bg-[#FFC800] px-1.5 py-0.5 font-display text-[10px] font-bold text-[#291E00] tabular-nums">
-                {rankBadge}
-              </span>
-            )}
-            <span
-              className="flex h-5 min-w-[24px] items-center justify-center rounded-full px-1.5 font-display text-[10.5px] font-bold text-[#0B1C04] tabular-nums"
-              style={{ backgroundColor: ringColor }}
+          {/* 1-Line Clickable AI Judge Verdict Pill + On-Video Disputed Notice */}
+          <div className="mb-1.5 flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => {
+                sendEngagement({
+                  projectId: project.id,
+                  eventType: "deep_inspect",
+                  trackSlug: project.primaryTrack,
+                });
+                onOpenRubric(project);
+              }}
+              className="pointer-events-auto inline-flex max-w-full items-center gap-1.5 rounded-full border border-white/20 bg-black/55 py-0.5 pl-1 pr-2 text-left backdrop-blur-md transition hover:border-[#58CC02]"
             >
-              {aiScore !== null ? Math.round(aiScore) : "AI"}
-            </span>
-            <span className="truncate text-[11px] font-extrabold text-white">
-              {judgement?.verdictTier
-                ? `${judgement.verdictTier}${agreePct !== null ? ` · ${agreePct}% agree` : ""}`
-                : "Inspect AI Score"}
-            </span>
-            <ChevronRight className="size-3 shrink-0 text-white/75" />
-          </button>
+              {rankBadge && (
+                <span className="rounded-full bg-[#FFC800] px-1.5 py-0.5 font-display text-[10px] font-bold text-[#291E00] tabular-nums">
+                  {rankBadge}
+                </span>
+              )}
+              <span
+                className="flex h-5 min-w-[24px] items-center justify-center rounded-full px-1.5 font-display text-[10.5px] font-bold text-[#0B1C04] tabular-nums"
+                style={{ backgroundColor: ringColor }}
+              >
+                {aiScore !== null ? Math.round(aiScore) : "AI"}
+              </span>
+              <span className="truncate text-[11px] font-extrabold text-white">
+                {judgement?.verdictTier
+                  ? `${judgement.verdictTier}${agreePct !== null ? ` · ${agreePct}% agree` : ""}`
+                  : "Inspect AI Score"}
+              </span>
+              <ChevronRight className="size-3 shrink-0 text-white/75" />
+            </button>
+
+            {project.humanIncorrectCount > 0 &&
+              (project.humanIncorrectCount >= 2 ||
+                (totalVotes > 0 && project.humanIncorrectCount / totalVotes >= 0.35)) && (
+                <button
+                  type="button"
+                  onClick={() => onOpenRubric(project)}
+                  title={`${project.humanIncorrectCount} community member${project.humanIncorrectCount === 1 ? "" : "s"} disputed the AI Judge verdict`}
+                  className="pointer-events-auto inline-flex items-center gap-1 rounded-full border border-[#FF4B4B]/70 bg-[#FF4B4B]/25 px-2 py-0.5 text-[10.5px] font-black uppercase tracking-wide text-[#FFD4D4] shadow-md backdrop-blur-md transition hover:bg-[#FF4B4B]/40"
+                >
+                  <span aria-hidden="true">🔥</span>
+                  <span>
+                    Disputed · {project.humanIncorrectCount}
+                  </span>
+                </button>
+              )}
+          </div>
 
           {/* Builder Handle + Track Tag + Claim Status/CTA */}
           <div className="flex flex-wrap items-center gap-1.5 text-[11.5px]">
@@ -189,10 +207,16 @@ export function ProjectReelCard({
               onSelectTrack={onSelectTrack}
             />
             {project.eventSlug === "near-projects" ? (
-              <span className="inline-flex items-center gap-1 rounded-full border border-[#00EC97]/50 bg-[#00EC97]/20 px-2 py-0.5 text-[9.5px] font-black uppercase tracking-wide text-[#00EC97] backdrop-blur-md">
-                <Rocket className="size-2.5" />
-                {project.parentProjectSlug ? "Claimed Update" : "NEAR Project"}
-              </span>
+              project.eventName === "OUTSIDE NEAR" ? (
+                <span className="inline-flex items-center gap-1 rounded-full border border-[#1CB0F6]/50 bg-[#1CB0F6]/20 px-2 py-0.5 text-[9.5px] font-black uppercase tracking-wide text-[#7AD9FF] backdrop-blur-md">
+                  <Globe className="size-2.5" /> Outside NEAR
+                </span>
+              ) : (
+                <span className="inline-flex items-center gap-1 rounded-full border border-[#00EC97]/50 bg-[#00EC97]/20 px-2 py-0.5 text-[9.5px] font-black uppercase tracking-wide text-[#00EC97] backdrop-blur-md">
+                  <Rocket className="size-2.5" />
+                  {project.parentProjectSlug ? "Claimed Update" : "NEAR Project"}
+                </span>
+              )
             ) : project.ownerXHandle ? (
               <span className="inline-flex items-center gap-1 rounded-full border border-[#58CC02]/45 bg-[#58CC02]/20 px-2 py-0.5 text-[9.5px] font-black uppercase tracking-wide text-[#89E219] backdrop-blur-md">
                 <CheckCircle2 className="size-2.5" /> Claimed

@@ -15,6 +15,7 @@ import {
   Eye,
   Rocket,
   Plus,
+  Layers,
 } from "lucide-react";
 import type {
   Project,
@@ -31,7 +32,9 @@ import {
   fetchTracks,
   formatShortHexAccount,
   getOrCreateJudgeIdentity,
+  getRecentlySeenIds,
   pingVisitors,
+  recordSeenProjectId,
   sendEngagement,
   submitHumanVerdict,
 } from "@/lib/api";
@@ -41,12 +44,13 @@ import { ProjectReelCard } from "./ProjectReelCard";
 import { CommentsDrawer } from "./CommentsDrawer";
 import { RubricDrawer } from "./RubricDrawer";
 import { TracksView } from "./TracksView";
+import { LaunchView } from "./LaunchView";
 import { ProfileView } from "./ProfileView";
 import { SearchOverlay } from "./SearchOverlay";
 import { ShareCardModal } from "./ShareCardModal";
 import { ClaimProjectModal } from "./ClaimProjectModal";
 
-type MainTab = "fyp" | "community" | "near-projects" | "disputed" | "tracks" | "profile";
+type MainTab = "fyp" | "community" | "near-projects" | "launch" | "tracks" | "profile";
 type SideDrawer = "none" | "comments" | "rubric";
 
 const FALLBACK_TRACK: TrackMeta = {
@@ -66,6 +70,7 @@ const FALLBACK_TRACK: TrackMeta = {
 
 export function TikTokApp({ initialPinSlug = "" }: { initialPinSlug?: string }) {
   const [activeTab, setActiveTab] = useState<MainTab>("fyp");
+  const [communityFilter, setCommunityFilter] = useState<"top" | "disputed">("top");
   const [selectedTrack, setSelectedTrack] = useState<string>("all");
   const [pinSlug, setPinSlug] = useState<string>(initialPinSlug);
 
@@ -170,12 +175,12 @@ export function TikTokApp({ initialPinSlug = "" }: { initialPinSlug?: string }) 
 
   const feedMode: "fyp" | "community" | "disputed" | "near-projects" =
     activeTab === "community"
-      ? "community"
-      : activeTab === "disputed"
+      ? communityFilter === "disputed"
         ? "disputed"
-        : activeTab === "near-projects"
-          ? "near-projects"
-          : "fyp";
+        : "community"
+      : activeTab === "near-projects"
+        ? "near-projects"
+        : "fyp";
 
   const resetScrollToTop = useCallback(() => {
     const root = scrollRef.current;
@@ -198,11 +203,14 @@ export function TikTokApp({ initialPinSlug = "" }: { initialPinSlug?: string }) 
     setDrawer("none");
     try {
       const useOffset = feedMode === "community" || feedMode === "near-projects";
+      const recentExclude =
+        feedMode === "fyp" ? getRecentlySeenIds(80) : undefined;
       const res = await fetchFeed({
         mode: feedMode,
         track: selectedTrack,
         limit: 8,
         offset: useOffset ? 0 : undefined,
+        exclude: recentExclude,
         pin: pinSlug || undefined,
       });
       setFeed(res.items);
@@ -219,12 +227,7 @@ export function TikTokApp({ initialPinSlug = "" }: { initialPinSlug?: string }) 
   }, [feedMode, selectedTrack, pinSlug]);
 
   useEffect(() => {
-    if (
-      activeTab === "fyp" ||
-      activeTab === "community" ||
-      activeTab === "disputed" ||
-      activeTab === "near-projects"
-    ) {
+    if (activeTab === "fyp" || activeTab === "community" || activeTab === "near-projects") {
       if (skipReloadSlugRef.current && skipReloadSlugRef.current === pinSlug && activeTab === "fyp") {
         skipReloadSlugRef.current = null;
         return;
@@ -246,7 +249,14 @@ export function TikTokApp({ initialPinSlug = "" }: { initialPinSlug?: string }) 
     setLoadingMore(true);
     try {
       const useOffset = feedMode === "community" || feedMode === "near-projects";
-      const exclude = useOffset ? undefined : feed.map((p) => p.id);
+      const exclude = useOffset
+        ? undefined
+        : Array.from(
+            new Set([
+              ...(feedMode === "fyp" ? getRecentlySeenIds(60) : []),
+              ...feed.map((p) => p.id),
+            ]),
+          );
       const res = await fetchFeed({
         mode: feedMode,
         track: selectedTrack,
@@ -274,10 +284,7 @@ export function TikTokApp({ initialPinSlug = "" }: { initialPinSlug?: string }) 
   // Prefetch next batch when within 3 reels of bottom
   useEffect(() => {
     if (
-      (activeTab === "fyp" ||
-        activeTab === "community" ||
-        activeTab === "disputed" ||
-        activeTab === "near-projects") &&
+      (activeTab === "fyp" || activeTab === "community" || activeTab === "near-projects") &&
       feed.length > 0 &&
       activeIndex >= totalReels - 3
     ) {
@@ -302,7 +309,7 @@ export function TikTokApp({ initialPinSlug = "" }: { initialPinSlug?: string }) 
 
   // Bulletproof single-active-reel detection: IntersectionObserver + rAF scroll position sync
   useEffect(() => {
-    if (activeTab !== "fyp" && activeTab !== "community" && activeTab !== "disputed") return;
+    if (activeTab !== "fyp" && activeTab !== "community" && activeTab !== "near-projects") return;
     const root = scrollRef.current;
     if (!root || totalReels === 0 || loadingFeed) return;
 
@@ -350,7 +357,7 @@ export function TikTokApp({ initialPinSlug = "" }: { initialPinSlug?: string }) 
 
   // Record impression + start dwell timer whenever activeIndex changes
   useEffect(() => {
-    if (activeTab !== "fyp" && activeTab !== "community" && activeTab !== "disputed") {
+    if (activeTab !== "fyp" && activeTab !== "community" && activeTab !== "near-projects") {
       flushWatchSignal();
       return;
     }
@@ -370,6 +377,7 @@ export function TikTokApp({ initialPinSlug = "" }: { initialPinSlug?: string }) 
 
     if (!impressedRef.current.has(proj.id)) {
       impressedRef.current.add(proj.id);
+      recordSeenProjectId(proj.id);
       sendEngagement({
         projectId: proj.id,
         eventType: "impression",
@@ -417,7 +425,7 @@ export function TikTokApp({ initialPinSlug = "" }: { initialPinSlug?: string }) 
         setShareProject(null);
         return;
       }
-      if (activeTab !== "fyp" && activeTab !== "community" && activeTab !== "disputed") return;
+      if (activeTab !== "fyp" && activeTab !== "community" && activeTab !== "near-projects") return;
 
       if (e.key === "ArrowDown" || e.key.toLowerCase() === "j") {
         e.preventDefault();
@@ -580,8 +588,7 @@ export function TikTokApp({ initialPinSlug = "" }: { initialPinSlug?: string }) 
   const isFeedView =
     activeTab === "fyp" ||
     activeTab === "community" ||
-    activeTab === "near-projects" ||
-    activeTab === "disputed";
+    activeTab === "near-projects";
 
   return (
     <div className="relative flex h-dvh w-screen overflow-hidden bg-[#0E171D] text-[#F3F8FA]">
@@ -627,8 +634,8 @@ export function TikTokApp({ initialPinSlug = "" }: { initialPinSlug?: string }) 
             [
               { id: "fyp", label: "For You", icon: Sparkles, accent: "#58CC02" },
               { id: "community", label: "Community", icon: Users, accent: "#FFC800" },
-              { id: "near-projects", label: "NEAR Projects", icon: Rocket, accent: "#00EC97" },
-              { id: "disputed", label: "Disputed", icon: Flame, accent: "#FF4B4B" },
+              { id: "near-projects", label: "NEAR Projects", icon: Layers, accent: "#00EC97" },
+              { id: "launch", label: "Launch", icon: Rocket, accent: "#FF9600" },
               { id: "tracks", label: "Tracks", icon: Compass, accent: "#1CB0F6" },
               { id: "profile", label: "Profile", icon: User, accent: "#CE82FF" },
             ] as const
@@ -789,10 +796,36 @@ export function TikTokApp({ initialPinSlug = "" }: { initialPinSlug?: string }) 
             </button>
           </div>
 
-          {/* All-Time Visitors & Current Live Visitors HUD Pill */}
+          {/* All-Time Visitors & Current Live Visitors HUD Pill + Community Disputed Filter */}
           <div
-            className={`flex items-center justify-center gap-2 ${drawer === "none" ? "md:justify-end" : ""}`}
+            className={`flex flex-wrap items-center justify-center gap-1.5 sm:gap-2 ${drawer === "none" ? "md:justify-end" : ""}`}
           >
+            {activeTab === "community" && (
+              <div className="pointer-events-auto inline-flex items-center gap-0.5 rounded-full border border-white/15 bg-black/60 p-0.5 shadow-lg backdrop-blur-md sm:border-2 sm:border-[#2A3E49] sm:bg-[#0E171D]/88">
+                <button
+                  type="button"
+                  onClick={() => setCommunityFilter("top")}
+                  className={`whitespace-nowrap rounded-full px-2.5 py-0.5 text-[10.5px] font-black transition sm:text-[11px] ${
+                    communityFilter === "top"
+                      ? "bg-[#FFC800] text-[#291E00]"
+                      : "text-[#B8CBD5] hover:text-white"
+                  }`}
+                >
+                  🏆 Top
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setCommunityFilter("disputed")}
+                  className={`whitespace-nowrap rounded-full px-2.5 py-0.5 text-[10.5px] font-black transition sm:text-[11px] ${
+                    communityFilter === "disputed"
+                      ? "bg-[#FF4B4B] text-white"
+                      : "text-[#B8CBD5] hover:text-white"
+                  }`}
+                >
+                  🔥 Disputed
+                </button>
+              </div>
+            )}
             {activeTab === "near-projects" && (
               <button
                 type="button"
@@ -875,18 +908,14 @@ export function TikTokApp({ initialPinSlug = "" }: { initialPinSlug?: string }) 
                     ? "No community-rated demos yet"
                     : activeTab === "near-projects"
                       ? "Be the first in NEAR Projects!"
-                      : activeTab === "disputed"
-                        ? "No disputed AI verdicts yet"
-                        : "No projects match this track"}
+                      : "No projects match this track"}
                 </p>
                 <p className="max-w-md text-[13px] font-semibold text-[#9EB3BF]">
                   {activeTab === "community"
                     ? "Watch demos in For You and rate ✓ AI Right, ✗ AI Wrong, comment, or like — only demos shaped by humans rank here."
                     : activeTab === "near-projects"
-                      ? "Claim your hackathon video by connecting the X account you posted with and dropping a new X video link — or start a brand-new NEAR project even if you weren't in the hackathon."
-                      : activeTab === "disputed"
-                        ? "Tap ✗ AI Wrong on any demo where you disagree with the score — disputed projects appear here."
-                        : "Try switching back to All Tracks."}
+                      ? "Claim your hackathon video by connecting the X account you posted with and dropping a new X video link — or add any NEAR or outside-NEAR project."
+                      : "Try switching back to All Tracks."}
                 </p>
                 {activeTab === "near-projects" ? (
                   <div className="flex flex-wrap items-center justify-center gap-2.5">
@@ -1026,6 +1055,16 @@ export function TikTokApp({ initialPinSlug = "" }: { initialPinSlug?: string }) 
           </div>
         )}
 
+        {activeTab === "launch" && (
+          <LaunchView
+            onExploreFeed={() => {
+              setPinSlug("");
+              setActiveTab("fyp");
+            }}
+            onPrepareProject={() => setClaimModal({ open: true, mode: "new", project: null })}
+          />
+        )}
+
         {activeTab === "tracks" && (
           <TracksView
             tracks={tracks}
@@ -1128,13 +1167,13 @@ export function TikTokApp({ initialPinSlug = "" }: { initialPinSlug?: string }) 
 
         <button
           type="button"
-          onClick={() => setActiveTab("disputed")}
+          onClick={() => setActiveTab("launch")}
           className={`flex flex-1 flex-col items-center gap-0.5 py-1 ${
-            activeTab === "disputed" ? "text-[#FF4B4B]" : "text-[#9EB3BF]"
+            activeTab === "launch" ? "text-[#FF9600]" : "text-[#9EB3BF]"
           }`}
         >
-          <Flame className="size-5" strokeWidth={2.5} />
-          <span className="text-[10px] font-extrabold">Disputed</span>
+          <Rocket className="size-5" strokeWidth={2.5} />
+          <span className="text-[10px] font-extrabold">Launch</span>
         </button>
 
         <button

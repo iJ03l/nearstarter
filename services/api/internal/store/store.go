@@ -26,7 +26,7 @@ type Store interface {
 	BulkUpsertProjects(ctx context.Context, projects []loops.ProjectDetail) (int, error)
 	GetProjectBySlug(ctx context.Context, slug, userID string) (*Project, error)
 	GetProjectByID(ctx context.Context, id, userID string) (*Project, error)
-	ListCandidateProjects(ctx context.Context, trackSlug string, limit int) ([]Project, error)
+	ListCandidateProjects(ctx context.Context, trackSlug, userID, sessionSeed string, limit int) ([]Project, error)
 	SearchProjects(ctx context.Context, query, trackSlug string, limit, offset int) ([]Project, int, error)
 	GetAIJudgement(ctx context.Context, projectID string) (*AIJudgement, error)
 	SaveAIJudgement(ctx context.Context, j *AIJudgement) error
@@ -48,6 +48,7 @@ type Store interface {
 	CreateXVerificationChallenge(ctx context.Context, userID, xHandle string) (*XVerification, error)
 	GetXVerification(ctx context.Context, userID, xHandle string) (*XVerification, error)
 	CompleteXVerification(ctx context.Context, userID, xHandle, tweetURL string) (*UserProfile, error)
+	AutoLinkProjectsByXHandle(ctx context.Context, userID, xHandle string) ([]Project, error)
 	ClaimProjectAndCreateUpdate(ctx context.Context, original *Project, userID, xHandle, newVideoURL, updatePitch string, media *ProjectMedia) (*Project, error)
 	CreateNearProject(ctx context.Context, p *Project, media *ProjectMedia) (*Project, error)
 	ListNearProjects(ctx context.Context, trackSlug, userID string, limit, offset int) ([]Project, int, error)
@@ -283,52 +284,116 @@ func (s *SQLiteStore) GetProjectByID(ctx context.Context, id, userID string) (*P
 	return &p, nil
 }
 
-// ListCandidateProjects retrieves a diverse pool of candidate projects for the TikTok FYP ranker.
-func (s *SQLiteStore) ListCandidateProjects(ctx context.Context, trackSlug string, limit int) ([]Project, error) {
+// ListCandidateProjects retrieves a stratified multi-channel candidate pool for the TikTok FYP ranker:
+//   - Channel A (~55%): high-signal unseen projects (engaged, rich descriptions, AI scored).
+//   - Channel B (~45%): cold-start & long-tail unseen discovery across all 2,465 projects using
+//     deterministic session-seeded rowid rotation so hidden gems continuously surface.
+//   - Fallback: if unseen candidates are scarce (user has seen nearly all projects in track),
+//     tops up from the full pool so the ranker can gracefully order oldest-seen revisits.
+func (s *SQLiteStore) ListCandidateProjects(ctx context.Context, trackSlug, userID, sessionSeed string, limit int) ([]Project, error) {
 	if limit <= 0 || limit > 800 {
-		limit = 350
+		limit = 380
 	}
-	var rows *sql.Rows
+
+	seedHash := seedInt64(userID + "|" + sessionSeed)
+	hasTrack := trackSlug != "" && trackSlug != "all"
+
+	appendQuery := func(out []Project, seen map[string]bool, query string, args ...any) ([]Project, error) {
+		rows, err := s.db.QueryContext(ctx, query, args...)
+		if err != nil {
+			return out, err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			p, err := scanProject(rows)
+			if err != nil {
+				return out, err
+			}
+			if !seen[p.ID] {
+				seen[p.ID] = true
+				out = append(out, p)
+			}
+		}
+		return out, rows.Err()
+	}
+
+	buildWhere := func(unseenOnly bool) (string, []any) {
+		where := `WHERE p.event_slug != 'near-projects'`
+		var args []any
+		if hasTrack {
+			where += ` AND (p.primary_track = ? OR p.tracks_json LIKE ?)`
+			args = append(args, trackSlug, "%"+trackSlug+"%")
+		}
+		if unseenOnly && userID != "" {
+			where += ` AND NOT EXISTS (SELECT 1 FROM engagement_events e WHERE e.user_id = ? AND e.project_id = p.id)`
+			args = append(args, userID)
+		}
+		return where, args
+	}
+
+	seen := make(map[string]bool, limit)
+	out := make([]Project, 0, limit)
+
+	// Channel A: high-signal unseen projects (~55%)
+	highLimit := (limit * 55) / 100
+	if highLimit < 40 {
+		highLimit = 40
+	}
+	wA, argsA := buildWhere(true)
+	argsA = append(argsA, highLimit)
+	qA := `SELECT ` + projectSelectCols + `
+		FROM projects p ` + wA + `
+		ORDER BY
+			CASE WHEN p.ai_score IS NOT NULL THEN 0 ELSE 1 END,
+			(p.human_correct_count + p.human_incorrect_count + p.comments_count * 2) DESC,
+			CASE WHEN p.repo_url != '' AND length(p.description) > 200 THEN 0 ELSE 1 END,
+			p.submitted_at DESC
+		LIMIT ?`
 	var err error
-	if trackSlug != "" && trackSlug != "all" {
-		rows, err = s.db.QueryContext(ctx, `
-			SELECT `+projectSelectCols+`
-			FROM projects p
-			WHERE p.event_slug != 'near-projects' AND (p.primary_track = ? OR p.tracks_json LIKE ?)
-			ORDER BY
-				CASE WHEN p.ai_score IS NOT NULL THEN 0 ELSE 1 END,
-				(p.human_correct_count + p.human_incorrect_count + p.comments_count * 2) DESC,
-				CASE WHEN length(p.description) > 180 THEN 0 ELSE 1 END,
-				p.submitted_at DESC
-			LIMIT ?
-		`, trackSlug, "%"+trackSlug+"%", limit)
-	} else {
-		rows, err = s.db.QueryContext(ctx, `
-			SELECT `+projectSelectCols+`
-			FROM projects p
-			WHERE p.event_slug != 'near-projects'
-			ORDER BY
-				CASE WHEN p.ai_score IS NOT NULL THEN 0 ELSE 1 END,
-				(p.human_correct_count + p.human_incorrect_count + p.comments_count * 2) DESC,
-				CASE WHEN p.repo_url != '' AND length(p.description) > 220 THEN 0 ELSE 1 END,
-				p.submitted_at DESC
-			LIMIT ?
-		`, limit)
-	}
-	if err != nil {
+	if out, err = appendQuery(out, seen, qA, argsA...); err != nil {
 		return nil, err
 	}
-	defer rows.Close()
 
-	var out []Project
-	for rows.Next() {
-		p, err := scanProject(rows)
-		if err != nil {
+	// Channel B: long-tail & cold-start unseen discovery across the entire catalog (~45%)
+	exploreLimit := limit - len(out)
+	if exploreLimit < 80 {
+		exploreLimit = 80
+	}
+	wB, argsB := buildWhere(true)
+	argsB = append(argsB, seedHash, exploreLimit)
+	qB := `SELECT ` + projectSelectCols + `
+		FROM projects p ` + wB + `
+		ORDER BY
+			CASE WHEN p.impressions_count < 3 THEN 0 ELSE 1 END,
+			ABS((p.rowid * 1103515245 + ?) % 2147483647) ASC
+		LIMIT ?`
+	if out, err = appendQuery(out, seen, qB, argsB...); err != nil {
+		return nil, err
+	}
+
+	// Fallback if unseen pool is nearly exhausted for this user/track
+	if len(out) < 40 && userID != "" {
+		wF, argsF := buildWhere(false)
+		argsF = append(argsF, seedHash, limit)
+		qF := `SELECT ` + projectSelectCols + `
+			FROM projects p ` + wF + `
+			ORDER BY ABS((p.rowid * 1103515245 + ?) % 2147483647) ASC
+			LIMIT ?`
+		if out, err = appendQuery(out, seen, qF, argsF...); err != nil {
 			return nil, err
 		}
-		out = append(out, p)
 	}
-	return out, rows.Err()
+
+	return out, nil
+}
+
+func seedInt64(s string) int64 {
+	var h uint64 = 14695981039346656037
+	for i := 0; i < len(s); i++ {
+		h ^= uint64(s[i])
+		h *= 1099511628211
+	}
+	return int64(h % 2147483647)
 }
 
 func (s *SQLiteStore) SearchProjects(ctx context.Context, query, trackSlug string, limit, offset int) ([]Project, int, error) {
@@ -769,62 +834,105 @@ func (s *SQLiteStore) GetUserSignalSummary(ctx context.Context, userID string) (
 	summary := &UserSignalSummary{
 		TrackAffinity:   make(map[string]float64),
 		SeenProjectIDs:  make(map[string]bool),
+		SeenOrder:       make(map[string]int),
+		SkippedIDs:      make(map[string]bool),
 		VotedProjectIDs: make(map[string]string),
 	}
 	if userID == "" {
 		return summary, nil
 	}
 
-	// Recent engagement events (last 250 interactions build the user's real-time TikTok interest vector)
+	// 1. Recent engagement events (last 300 interactions build the user's real-time multi-track interest vector)
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT e.project_id, e.event_type, e.watch_ms, COALESCE(NULLIF(e.track_slug, ''), p.primary_track)
+		SELECT e.project_id, e.event_type, e.watch_ms,
+		       COALESCE(NULLIF(e.track_slug, ''), p.primary_track, ''),
+		       COALESCE(p.tracks_json, '[]')
 		FROM engagement_events e
 		LEFT JOIN projects p ON p.id = e.project_id
 		WHERE e.user_id = ?
 		ORDER BY e.id DESC
-		LIMIT 250
+		LIMIT 300
 	`, userID)
 	if err == nil {
 		defer rows.Close()
 		idx := 0
 		for rows.Next() {
-			var pid, etype, track string
+			var pid, etype, primaryTrack, tracksJSON string
 			var watchMS int64
-			if err := rows.Scan(&pid, &etype, &watchMS, &track); err != nil {
+			if err := rows.Scan(&pid, &etype, &watchMS, &primaryTrack, &tracksJSON); err != nil {
 				continue
 			}
-			// Exponential recency decay so recent swipes steer the FYP quickly like TikTok!
+			// Exponential recency decay so recent swipes steer the FYP quickly
 			decay := math.Exp(-float64(idx) * 0.025)
 			idx++
 			summary.TotalEvents++
+
+			var allTracks []string
+			_ = json.Unmarshal([]byte(tracksJSON), &allTracks)
+			creditTrack := func(delta float64) {
+				if primaryTrack != "" {
+					summary.TrackAffinity[primaryTrack] += delta
+				}
+				for _, ts := range allTracks {
+					if ts != "" && ts != primaryTrack {
+						summary.TrackAffinity[ts] += delta * 0.45
+					}
+				}
+			}
 
 			switch etype {
 			case "impression":
 				summary.SeenProjectIDs[pid] = true
 			case "quick_skip":
 				summary.SeenProjectIDs[pid] = true
-				summary.TrackAffinity[track] -= 1.8 * decay
+				summary.SkippedIDs[pid] = true
+				creditTrack(-2.0 * decay)
 			case "watch":
 				summary.SeenProjectIDs[pid] = true
-				// Dwell time signal: 2s..25s scales smoothly
+				// Dwell time signal: 3s..25s scales smoothly
 				sec := math.Min(float64(watchMS)/1000.0, 25.0)
 				if sec >= 3.0 {
-					summary.TrackAffinity[track] += (sec / 8.0) * decay
+					creditTrack((sec / 7.5) * decay)
 				}
 			case "deep_inspect", "open_repo", "open_demo":
-				summary.TrackAffinity[track] += 3.0 * decay
+				creditTrack(3.2 * decay)
 			case "comment", "share":
-				summary.TrackAffinity[track] += 4.5 * decay
+				creditTrack(4.8 * decay)
 			case "verdict_correct":
-				summary.TrackAffinity[track] += 3.5 * decay
+				creditTrack(3.5 * decay)
 			case "verdict_incorrect":
-				summary.TrackAffinity[track] += 3.5 * decay
+				creditTrack(3.5 * decay)
 				summary.DisputeBias += 0.35 * decay
 			}
 		}
 		_ = rows.Close()
 	}
 
+	// 2. Complete seen-project history (up to 2,500 distinct projects) ordered most-recent first
+	seenRows, err := s.db.QueryContext(ctx, `
+		SELECT project_id, MAX(id) AS last_id
+		FROM engagement_events
+		WHERE user_id = ?
+		GROUP BY project_id
+		ORDER BY last_id DESC
+		LIMIT 2500
+	`, userID)
+	if err == nil {
+		defer seenRows.Close()
+		orderIdx := 0
+		for seenRows.Next() {
+			var pid string
+			var lastID int64
+			if err := seenRows.Scan(&pid, &lastID); err == nil {
+				summary.SeenProjectIDs[pid] = true
+				summary.SeenOrder[pid] = orderIdx
+				orderIdx++
+			}
+		}
+		_ = seenRows.Close()
+	}
+
+	// 3. Human verdicts (voted projects always count as seen)
 	vRows, err := s.db.QueryContext(ctx, `SELECT project_id, verdict FROM human_verdicts WHERE user_id = ?`, userID)
 	if err == nil {
 		defer vRows.Close()
@@ -832,6 +940,7 @@ func (s *SQLiteStore) GetUserSignalSummary(ctx context.Context, userID string) (
 			var pid, verdict string
 			if err := vRows.Scan(&pid, &verdict); err == nil {
 				summary.VotedProjectIDs[pid] = verdict
+				summary.SeenProjectIDs[pid] = true
 			}
 		}
 	}

@@ -35,8 +35,48 @@ export {
 
 const NEAR_ACCOUNT_KEY = "nearstarter_near_hex_account_v1";
 const USER_HANDLE_KEY = "nearstarter_judge_handle_v1";
-const SESSION_SEED_KEY = "nearstarter_fyp_seed_v1";
+const SEEN_IDS_KEY = "nearstarter_seen_ids_v1";
+const MAX_SEEN_IDS = 200;
 const RE_HEX_64 = /^[0-9a-f]{64}$/;
+
+// Fresh per-page-load FYP session seed so every reload genuinely explores new projects
+let runtimeSessionSeed: string | null = null;
+
+function getRuntimeSessionSeed(): string {
+  if (!runtimeSessionSeed) {
+    const rand = Math.floor(Math.random() * 1e9).toString(36);
+    runtimeSessionSeed = `${Date.now().toString(36)}-${rand}`;
+  }
+  return runtimeSessionSeed;
+}
+
+export function recordSeenProjectId(projectId: string): void {
+  if (typeof window === "undefined" || !projectId) return;
+  try {
+    const raw = window.localStorage.getItem(SEEN_IDS_KEY);
+    const list: string[] = raw ? JSON.parse(raw) : [];
+    const next = list.filter((id) => id !== projectId);
+    next.push(projectId);
+    if (next.length > MAX_SEEN_IDS) {
+      next.splice(0, next.length - MAX_SEEN_IDS);
+    }
+    window.localStorage.setItem(SEEN_IDS_KEY, JSON.stringify(next));
+  } catch {
+    // ignore storage quota issues
+  }
+}
+
+export function getRecentlySeenIds(limit = 80): string[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = window.localStorage.getItem(SEEN_IDS_KEY);
+    const list: string[] = raw ? JSON.parse(raw) : [];
+    if (!Array.isArray(list)) return [];
+    return list.slice(-limit);
+  } catch {
+    return [];
+  }
+}
 
 export function formatShortHexAccount(accountId: string): string {
   const clean = accountId.trim().toLowerCase();
@@ -91,12 +131,7 @@ export function getOrCreateJudgeIdentity(): { userId: string; handle: string; se
     window.localStorage.setItem(USER_HANDLE_KEY, handle);
   }
 
-  let seed = window.sessionStorage.getItem(SESSION_SEED_KEY);
-  if (!seed) {
-    seed = String(Date.now()).slice(-6);
-    window.sessionStorage.setItem(SESSION_SEED_KEY, seed);
-  }
-  return { userId, handle, seed };
+  return { userId, handle, seed: getRuntimeSessionSeed() };
 }
 
 export function saveLocalHandle(handle: string): void {
@@ -323,7 +358,12 @@ export async function createXChallenge(xHandle: string): Promise<{
 export async function verifyXAccount(
   xHandle: string,
   tweetUrl: string,
-): Promise<{ verified: boolean; xHandle: string; profile: UserProfile }> {
+): Promise<{
+  verified: boolean;
+  xHandle: string;
+  profile: UserProfile;
+  linkedProjects?: Project[];
+}> {
   return apiFetch("/x/verify", {
     method: "POST",
     body: JSON.stringify({ xHandle, tweetUrl }),
@@ -362,12 +402,13 @@ export async function createNearProject(payload: {
   tagline?: string;
   description?: string;
   trackSlug?: string;
+  ecosystem?: "near" | "outside";
   videoUrl: string;
   repoUrl?: string;
   demoUrl?: string;
   xHandle?: string;
   keysExported: boolean;
-}): Promise<{ project: Project; profile: UserProfile }> {
+}): Promise<{ project: Project; profile: UserProfile; linkedProjects?: Project[] }> {
   const sig = await signNearAction("create");
   return apiFetch("/near-projects", {
     method: "POST",

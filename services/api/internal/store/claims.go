@@ -118,6 +118,40 @@ func (s *SQLiteStore) CompleteXVerification(ctx context.Context, userID, xHandle
 	return s.GetOrCreateUserProfile(ctx, userID, "")
 }
 
+// AutoLinkProjectsByXHandle automatically claims and links all unclaimed hackathon projects
+// posted by xHandle (matched via cached project_media.author_handle or X status URLs) to userID.
+func (s *SQLiteStore) AutoLinkProjectsByXHandle(ctx context.Context, userID, xHandle string) ([]Project, error) {
+	xHandle = strings.ToLower(strings.TrimPrefix(strings.TrimSpace(xHandle), "@"))
+	if userID == "" || xHandle == "" {
+		return []Project{}, nil
+	}
+	now := time.Now().UTC().Format(time.RFC3339)
+	xPattern := "%x.com/" + xHandle + "/status/%"
+	twPattern := "%twitter.com/" + xHandle + "/status/%"
+
+	_, err := s.db.ExecContext(ctx, `
+		UPDATE projects
+		SET owner_user_id = ?, owner_x_handle = ?, claimed_at = ?
+		WHERE owner_user_id = ''
+		  AND (
+			id IN (
+				SELECT project_id FROM project_media
+				WHERE lower(ltrim(author_handle, '@')) = ?
+			)
+			OR lower(video_url) LIKE ?
+			OR lower(demo_url) LIKE ?
+			OR lower(links_json) LIKE ?
+			OR lower(video_url) LIKE ?
+			OR lower(demo_url) LIKE ?
+			OR lower(links_json) LIKE ?
+		  )
+	`, userID, xHandle, now, xHandle, xPattern, xPattern, xPattern, twPattern, twPattern, twPattern)
+	if err != nil {
+		return nil, err
+	}
+	return s.ListOwnedProjects(ctx, userID, 50)
+}
+
 // ClaimProjectAndCreateUpdate records verified builder ownership on the original hackathon project
 // and publishes their new X video update into the "NEAR Projects" tab (event_slug = 'near-projects').
 func (s *SQLiteStore) ClaimProjectAndCreateUpdate(
@@ -182,6 +216,11 @@ func (s *SQLiteStore) ClaimProjectAndCreateUpdate(
 		aiScoreVal = *original.AIScore
 	}
 
+	eventName := "NEAR PROJECTS"
+	if original.EventName == "OUTSIDE NEAR" {
+		eventName = "OUTSIDE NEAR"
+	}
+
 	_, err = s.db.ExecContext(ctx, `
 		INSERT INTO projects (
 			id, slug, name, tagline, pitch, description, logo_url, screenshot_urls_json,
@@ -189,7 +228,7 @@ func (s *SQLiteStore) ClaimProjectAndCreateUpdate(
 			primary_track, tracks_json, event_slug, event_name, loops_url, is_winner,
 			enriched, submitted_at, synced_at, ai_score,
 			owner_user_id, owner_x_handle, claimed_at, parent_project_slug
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'near-projects', 'NEAR PROJECTS', ?, 0, 1, ?, ?, ?, ?, ?, ?, ?)
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'near-projects', ?, ?, 0, 1, ?, ?, ?, ?, ?, ?, ?)
 	`,
 		newIDStr, newSlug, original.Name, tagline, desc, desc, original.LogoURL,
 		marshalOr(original.ScreenshotURLs, "[]"),
@@ -199,6 +238,7 @@ func (s *SQLiteStore) ClaimProjectAndCreateUpdate(
 		marshalOr(original.WonBounties, "[]"),
 		original.PrimaryTrack,
 		marshalOr(tracks, `["open-innovation"]`),
+		eventName,
 		original.LoopsURL,
 		now, now, aiScoreVal,
 		userID, xHandle, now, rootParentSlug,
@@ -253,6 +293,11 @@ func (s *SQLiteStore) CreateNearProject(ctx context.Context, p *Project, media *
 		links = []string{p.VideoURL}
 	}
 
+	eventName := strings.TrimSpace(p.EventName)
+	if eventName == "" {
+		eventName = "NEAR PROJECTS"
+	}
+
 	_, err := s.db.ExecContext(ctx, `
 		INSERT INTO projects (
 			id, slug, name, tagline, pitch, description, logo_url, screenshot_urls_json,
@@ -260,7 +305,7 @@ func (s *SQLiteStore) CreateNearProject(ctx context.Context, p *Project, media *
 			primary_track, tracks_json, event_slug, event_name, loops_url, is_winner,
 			enriched, submitted_at, synced_at,
 			owner_user_id, owner_x_handle, claimed_at, parent_project_slug
-		) VALUES (?, ?, ?, ?, ?, ?, ?, '[]', ?, ?, ?, ?, ?, '[]', ?, ?, 'near-projects', 'NEAR PROJECTS', '', 0, 1, ?, ?, ?, ?, ?, '')
+		) VALUES (?, ?, ?, ?, ?, ?, ?, '[]', ?, ?, ?, ?, ?, '[]', ?, ?, 'near-projects', ?, '', 0, 1, ?, ?, ?, ?, ?, '')
 	`,
 		p.ID, p.Slug, p.Name, p.Tagline, p.Pitch, p.Description, p.LogoURL,
 		p.RepoURL, p.DemoURL, p.VideoURL,
@@ -268,6 +313,7 @@ func (s *SQLiteStore) CreateNearProject(ctx context.Context, p *Project, media *
 		marshalOr(p.Team, "[]"),
 		p.PrimaryTrack,
 		marshalOr(p.Tracks, `["open-innovation"]`),
+		eventName,
 		now, now,
 		p.OwnerUserID, xHandle, now,
 	)

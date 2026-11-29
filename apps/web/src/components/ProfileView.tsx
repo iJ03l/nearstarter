@@ -502,8 +502,18 @@ export function ProfileView({
                       <p className="truncate font-display text-[15px] font-bold text-white">
                         {p.name}
                       </p>
-                      <span className="shrink-0 rounded-full bg-[#00EC97]/15 px-2 py-0.5 text-[10px] font-black text-[#00EC97]">
-                        {p.eventSlug === "near-projects" ? "NEAR Projects" : "Claimed"}
+                      <span
+                        className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-black ${
+                          p.eventName === "OUTSIDE NEAR"
+                            ? "bg-[#1CB0F6]/15 text-[#7AD9FF]"
+                            : "bg-[#00EC97]/15 text-[#00EC97]"
+                        }`}
+                      >
+                        {p.eventName === "OUTSIDE NEAR"
+                          ? "Outside NEAR"
+                          : p.eventSlug === "near-projects"
+                            ? "NEAR Projects"
+                            : "Claimed"}
                       </span>
                     </div>
                     <p className="mt-0.5 truncate text-[11.5px] font-semibold text-[#9EB3BF]">

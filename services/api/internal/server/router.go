@@ -169,7 +169,7 @@ func (a *API) handleFeed(w http.ResponseWriter, r *http.Request) {
 	}
 	sessionSeed := q.Get("seed")
 	if sessionSeed == "" {
-		sessionSeed = time.Now().UTC().Format("2006-01-02")
+		sessionSeed = strconv.FormatInt(time.Now().UTC().UnixNano(), 36)
 	}
 	limit := parseIntParam(q.Get("limit"), 8, 1, 20)
 	offset := parseIntParam(q.Get("offset"), 0, 0, 10000)
@@ -227,7 +227,7 @@ func (a *API) handleFeed(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	candidates, err := a.store.ListCandidateProjects(ctx, trackSlug, 360)
+	candidates, err := a.store.ListCandidateProjects(ctx, trackSlug, userID, sessionSeed, 380)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
@@ -608,7 +608,12 @@ func (a *API) handleGetProfile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	activity, _ := a.store.GetUserActivity(r.Context(), userID, 25)
-	owned, _ := a.store.ListOwnedProjects(r.Context(), userID, 25)
+	var owned []store.Project
+	if profile.XHandle != "" {
+		owned, _ = a.store.AutoLinkProjectsByXHandle(r.Context(), userID, profile.XHandle)
+	} else {
+		owned, _ = a.store.ListOwnedProjects(r.Context(), userID, 25)
+	}
 	signals, _ := a.store.GetUserSignalSummary(r.Context(), userID)
 
 	writeJSON(w, http.StatusOK, map[string]any{

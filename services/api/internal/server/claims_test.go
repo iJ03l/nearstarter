@@ -104,6 +104,20 @@ func TestXVerifyClaimVideoAndNewNearProjectWorkflow(t *testing.T) {
 	if vOkRec.Code != http.StatusOK {
 		t.Fatalf("verify X failed %d: %s", vOkRec.Code, vOkRec.Body.String())
 	}
+	var vOkResp struct {
+		Verified       bool            `json:"verified"`
+		LinkedProjects []store.Project `json:"linkedProjects"`
+	}
+	_ = json.Unmarshal(vOkRec.Body.Bytes(), &vOkResp)
+	foundSphinx := false
+	for _, lp := range vOkResp.LinkedProjects {
+		if lp.Slug == "sphinx-privacy" {
+			foundSphinx = true
+		}
+	}
+	if !vOkResp.Verified || !foundSphinx || len(vOkResp.LinkedProjects) != 2 {
+		t.Fatalf("expected 2 auto-linked projects including sphinx-privacy on X verify, got %+v", vOkResp.LinkedProjects)
+	}
 
 	// 4. Claim without Ed25519 signature must fail (401)
 	newVidURL := "https://x.com/example/status/200"
