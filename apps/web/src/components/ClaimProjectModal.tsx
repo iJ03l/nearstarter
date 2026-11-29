@@ -141,7 +141,7 @@ export function ClaimProjectModal({
     }
   }, [profile?.xHandle, suggestedHandle, xHandleInput]);
 
-  // Debounced hackathon project search when claiming
+  // Debounced project search when claiming or posting another video
   useEffect(() => {
     if (mode !== "claim" || selectedProject) return;
     const q = searchQ.trim();
@@ -152,13 +152,30 @@ export function ClaimProjectModal({
     const t = window.setTimeout(() => {
       setSearching(true);
       void searchProjects(q)
-        .then((res) => setSearchResults(res.items.filter((p) => p.eventSlug !== "near-projects").slice(0, 8)))
+        .then((res) =>
+          setSearchResults(
+            res.items
+              .filter(
+                (p) =>
+                  p.eventSlug !== "near-projects" ||
+                  (accountId && p.ownerUserId?.toLowerCase() === accountId.toLowerCase()),
+              )
+              .slice(0, 8),
+          ),
+        )
         .catch(() => setSearchResults([]))
         .finally(() => setSearching(false));
     }, 250);
     return () => window.clearTimeout(t);
-  }, [mode, selectedProject, searchQ]);
+  }, [mode, selectedProject, searchQ, accountId]);
 
+  const isOwnerPostingMore = Boolean(
+    mode === "claim" &&
+      selectedProject &&
+      selectedProject.ownerUserId &&
+      accountId &&
+      selectedProject.ownerUserId.toLowerCase() === accountId.toLowerCase(),
+  );
   const step1Done = hasRealKey && keyExported && confirmedSaved;
   const step2Done = Boolean(verifiedXHandle) || Boolean(challenge?.code);
 
@@ -291,12 +308,18 @@ export function ClaimProjectModal({
               <Rocket className="size-3.5" /> NEAR Projects
             </div>
             <h2 className="mt-1.5 font-display text-[22px] font-bold leading-tight text-white">
-              {mode === "claim" ? "Claim Your Video & Post Update" : "Launch a New NEAR Project"}
+              {isOwnerPostingMore
+                ? `Post Another 𝕏 Video for ${selectedProject?.name}`
+                : mode === "claim"
+                  ? "Claim & Post New 𝕏 Videos"
+                  : "Launch a New NEAR Project"}
             </h2>
             <p className="mt-0.5 text-[12.5px] font-semibold text-[#9EB3BF]">
-              {mode === "claim"
-                ? "Connect the X account you posted with and drop a new X video to enter NEAR Projects."
-                : "Not in the hackathon? Any NEAR builder can start here with a verified X video."}
+              {isOwnerPostingMore
+                ? "Keep posting updates on 𝕏 and submit each link here — all your previous videos stay live in NEAR Projects."
+                : mode === "claim"
+                  ? "Connect the 𝕏 account you posted with and submit new 𝕏 video links anytime (never replaces your previous videos)."
+                  : "Not in the hackathon? Start here with a verified 𝕏 video and keep posting more updates anytime."}
             </p>
           </div>
           <button
@@ -323,7 +346,7 @@ export function ClaimProjectModal({
                 : "text-[#9EB3BF] hover:text-white"
             }`}
           >
-            🎬 Claim Hackathon Video
+            {isOwnerPostingMore ? "🎬 Post Another 𝕏 Video" : "🎬 Claim / Post 𝕏 Video"}
           </button>
           <button
             type="button"
@@ -795,7 +818,11 @@ export function ClaimProjectModal({
                 <>
                   <KeyRound className="size-4" />
                   <span>
-                    {mode === "claim" ? "Claim & Publish to NEAR Projects" : "Publish to NEAR Projects"}
+                    {isOwnerPostingMore
+                      ? "Publish New 𝕏 Video"
+                      : mode === "claim"
+                        ? "Claim & Publish to NEAR Projects"
+                        : "Publish to NEAR Projects"}
                   </span>
                 </>
               )}

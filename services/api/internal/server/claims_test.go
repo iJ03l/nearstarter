@@ -169,7 +169,25 @@ func TestXVerifyClaimVideoAndNewNearProjectWorkflow(t *testing.T) {
 		t.Fatalf("create near project failed %d: %s", createRec.Code, createRec.Body.String())
 	}
 
-	// 8. GET /api/near-projects returns both the claimed update and the new non-hackathon project!
+	// 8. Builder A posts a SECOND new X video link for their claimed project (keeps previous video intact!)
+	newVidURL2 := "https://x.com/example/status/201"
+	tweets[newVidURL2] = &store.ProjectMedia{
+		Kind:         "x_video",
+		TweetID:      "201",
+		XURL:         newVidURL2,
+		VideoURL:     "https://video.twimg.com/ext_tw_video/201/pu/vid/demo2.mp4",
+		AuthorHandle: "example",
+		TweetText:    "Week 2 update: SPHINX mobile app!",
+	}
+	postMoreReq := httptest.NewRequest(http.MethodPost, "/api/projects/sphinx-privacy/videos", bytes.NewReader([]byte(`{"newVideoUrl":"`+newVidURL2+`","updatePitch":"Week 2 mobile app update","keysExported":true}`)))
+	signTestNearReq(t, postMoreReq, pubA, privA, "claim")
+	postMoreRec := httptest.NewRecorder()
+	api.ServeHTTP(postMoreRec, postMoreReq)
+	if postMoreRec.Code != http.StatusCreated {
+		t.Fatalf("second video post failed %d: %s", postMoreRec.Code, postMoreRec.Body.String())
+	}
+
+	// 9. GET /api/near-projects returns all 3 videos (2 from Builder A + 1 from Builder B)!
 	listReq := httptest.NewRequest(http.MethodGet, "/api/near-projects", nil)
 	listRec := httptest.NewRecorder()
 	api.ServeHTTP(listRec, listReq)
@@ -181,11 +199,11 @@ func TestXVerifyClaimVideoAndNewNearProjectWorkflow(t *testing.T) {
 		TotalProjects int             `json:"totalProjects"`
 	}
 	_ = json.Unmarshal(listRec.Body.Bytes(), &listResp)
-	if listResp.TotalProjects != 2 || len(listResp.Items) != 2 {
-		t.Fatalf("expected 2 near projects, got total=%d len=%d", listResp.TotalProjects, len(listResp.Items))
+	if listResp.TotalProjects != 3 || len(listResp.Items) != 3 {
+		t.Fatalf("expected 3 near project videos, got total=%d len=%d", listResp.TotalProjects, len(listResp.Items))
 	}
 
-	// 9. GET /api/profile for Builder B includes verified xHandle & ownedProjects
+	// 10. GET /api/profile for Builder B includes verified xHandle & ownedProjects
 	profReq := httptest.NewRequest(http.MethodGet, "/api/profile", nil)
 	profReq.Header.Set("X-User-Id", userB)
 	profRec := httptest.NewRecorder()

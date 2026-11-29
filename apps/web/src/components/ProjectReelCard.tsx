@@ -1,7 +1,7 @@
 "use client";
 
 import React from "react";
-import { CheckCircle2, ChevronRight, Github, Globe, Rocket } from "lucide-react";
+import { CheckCircle2, ChevronRight, Github, Globe, Plus, Rocket } from "lucide-react";
 import type { Project, TrackMeta } from "@/lib/types";
 import { builderHandle, scoreColor } from "@/lib/format";
 import { NearstarterMascot } from "./BrandLogo";
@@ -24,6 +24,7 @@ interface ProjectReelCardProps {
   onShare: (project: Project) => void;
   onSelectTrack?: (slug: string) => void;
   onClaimProject?: (project: Project) => void;
+  currentUserId?: string;
   voting?: boolean;
   rankBadge?: string;
   xpPop?: { key: number; label: string } | null;
@@ -47,6 +48,7 @@ export function ProjectReelCard({
   onShare,
   onSelectTrack,
   onClaimProject,
+  currentUserId,
   voting = false,
   rankBadge,
   xpPop = null,
@@ -207,6 +209,21 @@ export function ProjectReelCard({
                 <Rocket className="size-2.5" /> Claim
               </button>
             ) : null}
+            {onClaimProject &&
+              currentUserId &&
+              project.ownerUserId &&
+              project.ownerUserId.toLowerCase() === currentUserId.toLowerCase() && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onClaimProject(project);
+                  }}
+                  className="pointer-events-auto inline-flex items-center gap-1 rounded-full border border-[#00EC97]/60 bg-[#00EC97]/20 px-2 py-0.5 text-[9.5px] font-black uppercase tracking-wide text-white backdrop-blur-md transition hover:bg-[#00EC97] hover:text-[#062218]"
+                >
+                  <Plus className="size-2.5" strokeWidth={3} /> Post Video
+                </button>
+              )}
           </div>
 
           {/* Project Title + 1-Line Pitch (tappable for full overview & rubric) */}

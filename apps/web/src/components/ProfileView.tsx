@@ -38,11 +38,17 @@ interface ProfileViewProps {
   onJumpToProject: (project: Project) => void;
   onProfileUpdated: (profile: UserProfile) => void;
   onOpenClaimModal?: (mode: "claim" | "new") => void;
+  onPostVideoForProject?: (project: Project) => void;
 }
 
 const AVATAR_COLORS = ["#58CC02", "#1CB0F6", "#FFC800", "#CE82FF", "#FF4B4B", "#FF9600"];
 
-export function ProfileView({ onJumpToProject, onProfileUpdated, onOpenClaimModal }: ProfileViewProps) {
+export function ProfileView({
+  onJumpToProject,
+  onProfileUpdated,
+  onOpenClaimModal,
+  onPostVideoForProject,
+}: ProfileViewProps) {
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [hexAccount, setHexAccount] = useState("");
   const [publicKey, setPublicKey] = useState("");
@@ -483,13 +489,15 @@ export function ProfileView({ onJumpToProject, onProfileUpdated, onOpenClaimModa
           ) : (
             <div className="mt-3 space-y-2">
               {owned.map((p) => (
-                <button
+                <div
                   key={p.id}
-                  type="button"
-                  onClick={() => onJumpToProject(p)}
-                  className="flex w-full items-center justify-between gap-3 rounded-2xl border-2 border-[#20323C] bg-[#0E171D] px-3.5 py-2.5 text-left transition hover:border-[#00EC97]"
+                  className="flex w-full items-center justify-between gap-2 rounded-2xl border-2 border-[#20323C] bg-[#0E171D] px-3.5 py-2.5 transition hover:border-[#00EC97]"
                 >
-                  <div className="min-w-0 flex-1">
+                  <button
+                    type="button"
+                    onClick={() => onJumpToProject(p)}
+                    className="min-w-0 flex-1 text-left"
+                  >
                     <div className="flex items-center gap-2">
                       <p className="truncate font-display text-[15px] font-bold text-white">
                         {p.name}
@@ -501,9 +509,27 @@ export function ProfileView({ onJumpToProject, onProfileUpdated, onOpenClaimModa
                     <p className="mt-0.5 truncate text-[11.5px] font-semibold text-[#9EB3BF]">
                       @{p.ownerXHandle || profile?.xHandle} · {p.tagline || p.description}
                     </p>
+                  </button>
+                  <div className="flex shrink-0 items-center gap-2">
+                    {onPostVideoForProject && (
+                      <button
+                        type="button"
+                        onClick={() => onPostVideoForProject(p)}
+                        className="inline-flex h-8 items-center gap-1 rounded-xl border border-[#00EC97]/50 bg-[#00EC97]/15 px-2.5 text-[11px] font-extrabold text-[#00EC97] transition hover:bg-[#00EC97] hover:text-[#062218]"
+                      >
+                        <span>+ Post Video</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => onJumpToProject(p)}
+                      aria-label={`Watch ${p.name}`}
+                      className="flex size-8 items-center justify-center rounded-xl border border-[#2A3E49] text-[#00EC97] hover:border-[#00EC97]"
+                    >
+                      <Play className="size-3.5" />
+                    </button>
                   </div>
-                  <Play className="size-4 shrink-0 text-[#00EC97]" />
-                </button>
+                </div>
               ))}
             </div>
           )}

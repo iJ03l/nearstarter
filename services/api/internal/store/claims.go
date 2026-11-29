@@ -129,20 +129,26 @@ func (s *SQLiteStore) ClaimProjectAndCreateUpdate(
 	now := time.Now().UTC().Format(time.RFC3339)
 	xHandle = strings.ToLower(strings.TrimPrefix(strings.TrimSpace(xHandle), "@"))
 
-	// 1. Mark original hackathon project as claimed by this verified builder
+	// 1. Mark original project as claimed by this verified builder (preserving original claimed_at on subsequent videos)
 	_, err := s.db.ExecContext(ctx, `
 		UPDATE projects
-		SET owner_user_id = ?, owner_x_handle = ?, claimed_at = ?
+		SET owner_user_id = ?, owner_x_handle = ?,
+			claimed_at = CASE WHEN claimed_at != '' THEN claimed_at ELSE ? END
 		WHERE id = ?
 	`, userID, xHandle, now, original.ID)
 	if err != nil {
 		return nil, err
 	}
 
-	// 2. Create the new playable NEAR Projects entry with the builder's new X video
+	// 2. Create a new playable NEAR Projects entry with the builder's new X video
+	// (keeps all previous videos intact so builders can post unlimited X video updates!)
+	rootParentSlug := original.Slug
+	if original.ParentProjectSlug != "" {
+		rootParentSlug = original.ParentProjectSlug
+	}
 	newIDStr := newID("np")
 	shortRand := strings.ToLower(randomCodeHex(2))
-	newSlug := slugify(original.Slug) + "-" + shortRand
+	newSlug := slugify(rootParentSlug) + "-" + shortRand
 
 	desc := strings.TrimSpace(updatePitch)
 	if desc == "" && media != nil && strings.TrimSpace(media.TweetText) != "" {
@@ -151,7 +157,10 @@ func (s *SQLiteStore) ClaimProjectAndCreateUpdate(
 	if desc == "" {
 		desc = original.Description
 	}
-	tagline := original.Tagline
+	tagline := strings.TrimSpace(updatePitch)
+	if tagline == "" {
+		tagline = original.Tagline
+	}
 	if tagline == "" && len(desc) > 0 {
 		tagline = desc
 		if len(tagline) > 140 {
@@ -192,7 +201,7 @@ func (s *SQLiteStore) ClaimProjectAndCreateUpdate(
 		marshalOr(tracks, `["open-innovation"]`),
 		original.LoopsURL,
 		now, now, aiScoreVal,
-		userID, xHandle, now, original.Slug,
+		userID, xHandle, now, rootParentSlug,
 	)
 	if err != nil {
 		return nil, err

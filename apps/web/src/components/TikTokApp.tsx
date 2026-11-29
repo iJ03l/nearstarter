@@ -980,6 +980,7 @@ export function TikTokApp({ initialPinSlug = "" }: { initialPinSlug?: string }) 
                           onOpenRubric={() => setDrawer((d) => (d === "rubric" ? "none" : "rubric"))}
                           onShare={handleShare}
                           onSelectTrack={handleLaunchTrack}
+                          currentUserId={localHexId}
                           onClaimProject={(p) =>
                             setClaimModal({ open: true, mode: "claim", project: p })
                           }
@@ -1039,6 +1040,9 @@ export function TikTokApp({ initialPinSlug = "" }: { initialPinSlug?: string }) 
             onJumpToProject={handleJumpToProject}
             onProfileUpdated={setProfile}
             onOpenClaimModal={(mode) => setClaimModal({ open: true, mode, project: null })}
+            onPostVideoForProject={(p) =>
+              setClaimModal({ open: true, mode: "claim", project: p })
+            }
           />
         )}
       </main>

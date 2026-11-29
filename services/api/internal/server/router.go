@@ -76,6 +76,7 @@ func (a *API) registerRoutes() {
 	a.mux.HandleFunc("GET /api/projects/{slug}", a.handleGetProject)
 	a.mux.HandleFunc("GET /api/projects/{slug}/media", a.handleGetProjectMedia)
 	a.mux.HandleFunc("POST /api/projects/{slug}/claim", a.handleClaimProject)
+	a.mux.HandleFunc("POST /api/projects/{slug}/videos", a.handleClaimProject)
 	a.mux.HandleFunc("GET /api/media/stream", a.media.HandleStreamProxy)
 	a.mux.HandleFunc("HEAD /api/media/stream", a.media.HandleStreamProxy)
 	a.mux.HandleFunc("POST /api/projects/{slug}/verdict", a.handleVerdict)
