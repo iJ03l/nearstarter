@@ -23,7 +23,7 @@ import {
   createXChallenge,
   downloadNearBackupFile,
   ensureNearKeypair,
-  exportJudgeBackup,
+  downloadRawKeyFile,
   fetchProfile,
   formatShortHexAccount,
   getOrCreateJudgeIdentity,
@@ -217,22 +217,34 @@ export function ClaimProjectModal({
   const step1Done = hasRealKey && keyExported && confirmedSaved;
   const step2Done = Boolean(verifiedXHandle) || Boolean(challenge?.code);
 
-  const handleDownloadKey = () => {
+  const [backupPass, setBackupPass] = useState("");
+  const [backupErr, setBackupErr] = useState("");
+
+  const handleDownloadKey = async () => {
     const { handle } = getOrCreateJudgeIdentity();
-    downloadNearBackupFile(handle);
+    if (backupPass.length < 8) {
+      setBackupErr("Enter a passphrase of at least 8 characters to encrypt the backup.");
+      return;
+    }
+    try {
+      await downloadNearBackupFile(handle, backupPass);
+    } catch {
+      setBackupErr("Could not create encrypted backup.");
+      return;
+    }
+    setBackupPass("");
     setKeyExported(true);
     setDownloadedBackup(true);
     setTimeout(() => setDownloadedBackup(false), 2500);
   };
 
   const handleCopyKey = () => {
-    const json = exportJudgeBackup();
+    if (!window.confirm("This downloads your UNENCRYPTED private key. Anyone with the file controls your account. Continue?")) return;
+    const { handle } = getOrCreateJudgeIdentity();
+    downloadRawKeyFile(handle);
     setKeyExported(true);
-    if (navigator.clipboard) {
-      void navigator.clipboard.writeText(json);
-      setCopiedBackup(true);
-      setTimeout(() => setCopiedBackup(false), 2500);
-    }
+    setCopiedBackup(true);
+    setTimeout(() => setCopiedBackup(false), 2500);
   };
 
   const handleGenerateChallenge = async () => {
@@ -473,15 +485,24 @@ export function ClaimProjectModal({
                 </div>
               )}
 
-              <div className="mt-3 flex flex-wrap gap-2">
+              <input
+                type="password"
+                autoComplete="new-password"
+                value={backupPass}
+                onChange={(e) => { setBackupPass(e.target.value); setBackupErr(""); }}
+                placeholder="Backup passphrase (min 8 chars) — encrypts your key file"
+                className="mt-3 h-9 w-full rounded-xl border-2 border-[#2A3E49] bg-[#0E171D] px-3 text-[12px] font-bold text-white placeholder:text-[#526976] focus:border-[#FFC800] focus:outline-none"
+              />
+              {backupErr && <p className="mt-1 text-[11px] font-extrabold text-[#FF4B4B]">{backupErr}</p>}
+              <div className="mt-2 flex flex-wrap gap-2">
                 <button
                   type="button"
                   disabled={upgradingKey || !hasRealKey}
-                  onClick={handleDownloadKey}
+                  onClick={() => void handleDownloadKey()}
                   className="btn-duo btn-duo-yellow h-9 flex-1 gap-1.5 px-3 text-[12px]"
                 >
                   <Download className="size-3.5" />
-                  <span>{downloadedBackup ? "Downloaded .json!" : "Download Key Backup (.json)"}</span>
+                  <span>{downloadedBackup ? "Downloaded .json!" : "Download Encrypted Backup"}</span>
                 </button>
                 <button
                   type="button"
@@ -490,7 +511,7 @@ export function ClaimProjectModal({
                   className="inline-flex h-9 items-center justify-center gap-1.5 rounded-xl border-2 border-[#2A3E49] bg-[#0E171D] px-3 text-[12px] font-extrabold text-[#D0E0E9] transition hover:border-[#58CC02] hover:text-white"
                 >
                   {copiedBackup ? <Check className="size-3.5 text-[#58CC02]" /> : <Copy className="size-3.5" />}
-                  <span>{copiedBackup ? "Copied!" : "Copy JSON"}</span>
+                  <span>{copiedBackup ? "Saved!" : "Raw key"}</span>
                 </button>
               </div>
 

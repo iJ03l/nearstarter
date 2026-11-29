@@ -11,6 +11,8 @@ import type {
 import {
   buildNearBackupJson,
   downloadNearBackupFile,
+  downloadRawKeyFile,
+  initKeyVault,
   ensureNearKeypair,
   generateAndStoreNearKeypair,
   getStoredNearKeypair,
@@ -24,6 +26,8 @@ import {
 export {
   buildNearBackupJson,
   downloadNearBackupFile,
+  downloadRawKeyFile,
+  initKeyVault,
   ensureNearKeypair,
   generateAndStoreNearKeypair,
   getStoredNearKeypair,
@@ -140,20 +144,13 @@ export function saveLocalHandle(handle: string): void {
   }
 }
 
-export function exportJudgeBackup(): string {
-  if (typeof window === "undefined") return "{}";
-  const { handle } = getOrCreateJudgeIdentity();
-  markKeyBackupExported();
-  return buildNearBackupJson(handle);
-}
-
-export async function importJudgeBackup(raw: string): Promise<{
+export async function importJudgeBackup(raw: string, passphrase?: string): Promise<{
   success: boolean;
   accountId?: string;
   hasPrivateKey?: boolean;
   error?: string;
 }> {
-  return importNearKeyBackup(raw);
+  return importNearKeyBackup(raw, passphrase);
 }
 
 function buildIdentityHeaders(base?: HeadersInit): Headers {
