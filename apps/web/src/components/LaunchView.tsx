@@ -481,6 +481,77 @@ export function LaunchView({
     setTimeout(() => setCopiedAddr(false), 1800);
   };
 
+  const applyTaxSplit = (c: number, b: number, h: number) => {
+    setTaxCreatorPct(String(c));
+    setTaxBurnPct(String(b));
+    setTaxHoldersPct(String(h));
+  };
+
+  const setTaxRatePreset = (pct: number) => {
+    if (pct <= 0) {
+      setTaxEnabled(false);
+      return;
+    }
+    setTaxEnabled(true);
+    setBuyTaxPct(String(pct));
+    setSellTaxPct(String(pct));
+  };
+
+  const toggleTaxRecipient = (bucket: "creator" | "burn" | "holders") => {
+    const active: Array<"creator" | "burn" | "holders"> = [];
+    if ((Number(taxCreatorPct) || 0) > 0) active.push("creator");
+    if ((Number(taxBurnPct) || 0) > 0) active.push("burn");
+    if ((Number(taxHoldersPct) || 0) > 0) active.push("holders");
+
+    const exists = active.includes(bucket);
+    let next: Array<"creator" | "burn" | "holders">;
+    if (exists) {
+      if (active.length <= 1) return; // keep at least 1 recipient at 100%
+      next = active.filter((x) => x !== bucket);
+    } else {
+      next = [...active, bucket];
+    }
+
+    if (next.length === 1) {
+      applyTaxSplit(
+        next[0] === "creator" ? 100 : 0,
+        next[0] === "burn" ? 100 : 0,
+        next[0] === "holders" ? 100 : 0,
+      );
+    } else if (next.length === 2) {
+      applyTaxSplit(
+        next.includes("creator") ? 50 : 0,
+        next.includes("burn") ? 50 : 0,
+        next.includes("holders") ? 50 : 0,
+      );
+    } else {
+      applyTaxSplit(34, 33, 33);
+    }
+  };
+
+  const updateTaxBucketAutoBalance = (bucket: "creator" | "burn" | "holders", rawVal: string) => {
+    const clamped = Math.max(0, Math.min(100, Math.round(Number(rawVal) || 0)));
+    const cur = {
+      creator: Math.max(0, Math.round(Number(taxCreatorPct) || 0)),
+      burn: Math.max(0, Math.round(Number(taxBurnPct) || 0)),
+      holders: Math.max(0, Math.round(Number(taxHoldersPct) || 0)),
+    };
+    const others = (["creator", "burn", "holders"] as const).filter((k) => k !== bucket);
+    const remaining = 100 - clamped;
+    const otherSum = cur[others[0]] + cur[others[1]];
+    let firstOther = 0;
+    let secondOther = 0;
+    if (otherSum > 0) {
+      firstOther = Math.round((cur[others[0]] / otherSum) * remaining);
+      secondOther = remaining - firstOther;
+    } else {
+      firstOther = Math.ceil(remaining / 2);
+      secondOther = remaining - firstOther;
+    }
+    const next = { ...cur, [bucket]: clamped, [others[0]]: firstOther, [others[1]]: secondOther };
+    applyTaxSplit(next.creator, next.burn, next.holders);
+  };
+
   const handleIconFile = async (file: File | null | undefined) => {
     if (!file) return;
     if (!file.type.startsWith("image/")) {
@@ -1028,80 +1099,98 @@ export function LaunchView({
                 </div>
               </div>
 
-              {/* Optional Buy/Sell Tax & Fee Sharing Split */}
-              <div className="rounded-2xl border border-[#20323C] bg-[#0E171D] p-3.5">
-                <label className="flex cursor-pointer items-center justify-between gap-2">
+              {/* Custom Creator Fee / Tax Rate (0%, 1%, 2%, 3%, 4%) & Multi-Recipient Split */}
+              <div className="rounded-2xl border border-[#20323C] bg-[#0E171D] p-3.5 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
-                    <p className="text-[12px] font-extrabold text-white">
-                      Optional Buy / Sell Tax &amp; Custom Fee Sharing (0%–4% per side)
+                    <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#9EB3BF]">
+                      Custom Trade Fee &amp; Split (`tax`)
                     </p>
                     <p className="text-[11px] font-semibold text-[#6C8493]">
-                      Share tax revenue between Creator, Burn, and Holders (requires 1% pool fee; split must total 100%).
+                      Pick 1%, 2%, 3%, or 4% — take 100% yourself or split across 2 or all 3 buckets (requires 1% pool fee).
                     </p>
                   </div>
-                  <input
-                    type="checkbox"
-                    checked={taxEnabled}
-                    onChange={(e) => setTaxEnabled(e.target.checked)}
-                    className="size-4 accent-[#FFC800]"
-                  />
-                </label>
+                  <span className="rounded-full border border-[#2A3E49] bg-[#131F24] px-2.5 py-0.5 text-[10.5px] font-extrabold text-[#FFC800]">
+                    {taxEnabled ? `${buyTaxPct || "0"}% buy · ${sellTaxPct || "0"}% sell` : "Off (0%)"}
+                  </span>
+                </div>
+
+                {/* 1-Click Rate Picker: Off / 1% / 2% / 3% / 4% */}
+                <div className="grid grid-cols-5 gap-1.5">
+                  {[0, 1, 2, 3, 4].map((pct) => {
+                    const active =
+                      pct === 0
+                        ? !taxEnabled
+                        : taxEnabled && Number(buyTaxPct) === pct && Number(sellTaxPct) === pct;
+                    return (
+                      <button
+                        key={pct}
+                        type="button"
+                        onClick={() => setTaxRatePreset(pct)}
+                        className={`rounded-xl border-2 py-2 text-center font-display text-[13px] font-bold transition ${
+                          active
+                            ? "border-[#FFC800] bg-[#FFC800]/15 text-white"
+                            : "border-[#2A3E49] bg-[#131F24] text-[#9EB3BF] hover:border-[#58CC02] hover:text-white"
+                        }`}
+                      >
+                        {pct === 0 ? "0%" : `${pct}%`}
+                      </button>
+                    );
+                  })}
+                </div>
 
                 {taxEnabled && (
-                  <div className="mt-3 space-y-3 border-t border-[#20323C] pt-3">
-                    <div className="grid grid-cols-2 gap-2.5">
-                      <div>
-                        <label className="text-[10.5px] font-extrabold uppercase text-[#9EB3BF]">
-                          Buy Tax % (0–4)
-                        </label>
-                        <input
-                          type="number"
-                          min={0}
-                          max={4}
-                          step={0.1}
-                          value={buyTaxPct}
-                          onChange={(e) => setBuyTaxPct(e.target.value)}
-                          className="mt-1 h-9 w-full rounded-xl border border-[#2A3E49] bg-[#131F24] px-3 font-mono-code text-[12.5px] font-bold text-white"
-                        />
+                  <div className="space-y-3 border-t border-[#20323C] pt-3">
+                    {/* Toggle 1 (100%), 2 (50/50), or All 3 (34/33/33) */}
+                    <div>
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-[10.5px] font-extrabold uppercase tracking-wider text-[#9EB3BF]">
+                          Who gets this fee? (Click to take 100% or split with 2 / all 3)
+                        </span>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => applyTaxSplit(100, 0, 0)}
+                            className="rounded-md border border-[#2A3E49] bg-[#131F24] px-2 py-0.5 text-[10px] font-extrabold text-[#FFC800] hover:border-[#FFC800]"
+                          >
+                            100% Creator
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => applyTaxSplit(34, 33, 33)}
+                            className="rounded-md border border-[#2A3E49] bg-[#131F24] px-2 py-0.5 text-[10px] font-extrabold text-[#58CC02] hover:border-[#58CC02]"
+                          >
+                            Split All 3
+                          </button>
+                        </div>
                       </div>
-                      <div>
-                        <label className="text-[10.5px] font-extrabold uppercase text-[#9EB3BF]">
-                          Sell Tax % (0–4)
-                        </label>
-                        <input
-                          type="number"
-                          min={0}
-                          max={4}
-                          step={0.1}
-                          value={sellTaxPct}
-                          onChange={(e) => setSellTaxPct(e.target.value)}
-                          className="mt-1 h-9 w-full rounded-xl border border-[#2A3E49] bg-[#131F24] px-3 font-mono-code text-[12.5px] font-bold text-white"
-                        />
-                      </div>
-                    </div>
 
-                    {/* 1-Click Fee Share Presets */}
-                    <div className="flex flex-wrap gap-1.5">
-                      {[
-                        { label: "50% Creator / 50% Holders", c: "50", b: "0", h: "50" },
-                        { label: "34/33/33 Balanced", c: "34", b: "33", h: "33" },
-                        { label: "50% Burn / 50% Holders", c: "0", b: "50", h: "50" },
-                        { label: "100% Holders", c: "0", b: "0", h: "100" },
-                        { label: "100% Creator", c: "100", b: "0", h: "0" },
-                      ].map((preset) => (
-                        <button
-                          key={preset.label}
-                          type="button"
-                          onClick={() => {
-                            setTaxCreatorPct(preset.c);
-                            setTaxBurnPct(preset.b);
-                            setTaxHoldersPct(preset.h);
-                          }}
-                          className="rounded-lg border border-[#2A3E49] bg-[#131F24] px-2.5 py-1 text-[10.5px] font-extrabold text-[#B8CBD5] transition hover:border-[#FFC800] hover:text-white"
-                        >
-                          {preset.label}
-                        </button>
-                      ))}
+                      <div className="mt-2 grid grid-cols-3 gap-2">
+                        {(
+                          [
+                            { key: "creator", label: "Creator", pct: Number(taxCreatorPct) || 0, color: "border-[#FFC800] bg-[#FFC800]/15 text-[#FFC800]" },
+                            { key: "burn", label: "Burn", pct: Number(taxBurnPct) || 0, color: "border-[#FF4B4B] bg-[#FF4B4B]/15 text-[#FF7B7B]" },
+                            { key: "holders", label: "Holders", pct: Number(taxHoldersPct) || 0, color: "border-[#58CC02] bg-[#58CC02]/15 text-[#89E219]" },
+                          ] as const
+                        ).map((item) => {
+                          const isOn = item.pct > 0;
+                          return (
+                            <button
+                              key={item.key}
+                              type="button"
+                              onClick={() => toggleTaxRecipient(item.key)}
+                              className={`flex items-center justify-between rounded-xl border-2 px-3 py-2 text-left transition ${
+                                isOn
+                                  ? item.color
+                                  : "border-[#2A3E49] bg-[#131F24] text-[#6C8493] hover:text-white"
+                              }`}
+                            >
+                              <span className="font-display text-[12.5px] font-bold">{item.label}</span>
+                              <span className="font-mono-code text-[12px] font-black">{item.pct}%</span>
+                            </button>
+                          );
+                        })}
+                      </div>
                     </div>
 
                     {/* Visual Split Bar */}
@@ -1120,6 +1209,7 @@ export function LaunchView({
                       />
                     </div>
 
+                    {/* Auto-balancing fine-tune % inputs */}
                     <div className="grid grid-cols-3 gap-2">
                       <div>
                         <label className="text-[10.5px] font-extrabold uppercase text-[#FFC800]">
@@ -1130,7 +1220,7 @@ export function LaunchView({
                           min={0}
                           max={100}
                           value={taxCreatorPct}
-                          onChange={(e) => setTaxCreatorPct(e.target.value)}
+                          onChange={(e) => updateTaxBucketAutoBalance("creator", e.target.value)}
                           className="mt-1 h-9 w-full rounded-xl border border-[#2A3E49] bg-[#131F24] px-2.5 font-mono-code text-[12.5px] font-bold text-white"
                         />
                       </div>
@@ -1143,7 +1233,7 @@ export function LaunchView({
                           min={0}
                           max={100}
                           value={taxBurnPct}
-                          onChange={(e) => setTaxBurnPct(e.target.value)}
+                          onChange={(e) => updateTaxBucketAutoBalance("burn", e.target.value)}
                           className="mt-1 h-9 w-full rounded-xl border border-[#2A3E49] bg-[#131F24] px-2.5 font-mono-code text-[12.5px] font-bold text-white"
                         />
                       </div>
@@ -1156,8 +1246,40 @@ export function LaunchView({
                           min={0}
                           max={100}
                           value={taxHoldersPct}
-                          onChange={(e) => setTaxHoldersPct(e.target.value)}
+                          onChange={(e) => updateTaxBucketAutoBalance("holders", e.target.value)}
                           className="mt-1 h-9 w-full rounded-xl border border-[#2A3E49] bg-[#131F24] px-2.5 font-mono-code text-[12.5px] font-bold text-white"
+                        />
+                      </div>
+                    </div>
+
+                    {/* Optional Asymmetric Buy / Sell Fine-Tuning */}
+                    <div className="grid grid-cols-2 gap-2.5 border-t border-[#20323C] pt-2.5">
+                      <div>
+                        <label className="text-[10.5px] font-extrabold uppercase text-[#9EB3BF]">
+                          Buy Fee % (0–4)
+                        </label>
+                        <input
+                          type="number"
+                          min={0}
+                          max={4}
+                          step={0.1}
+                          value={buyTaxPct}
+                          onChange={(e) => setBuyTaxPct(e.target.value)}
+                          className="mt-1 h-9 w-full rounded-xl border border-[#2A3E49] bg-[#131F24] px-3 font-mono-code text-[12.5px] font-bold text-white"
+                        />
+                      </div>
+                      <div>
+                        <label className="text-[10.5px] font-extrabold uppercase text-[#9EB3BF]">
+                          Sell Fee % (0–4)
+                        </label>
+                        <input
+                          type="number"
+                          min={0}
+                          max={4}
+                          step={0.1}
+                          value={sellTaxPct}
+                          onChange={(e) => setSellTaxPct(e.target.value)}
+                          className="mt-1 h-9 w-full rounded-xl border border-[#2A3E49] bg-[#131F24] px-3 font-mono-code text-[12.5px] font-bold text-white"
                         />
                       </div>
                     </div>
