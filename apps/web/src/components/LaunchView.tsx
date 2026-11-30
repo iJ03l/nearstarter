@@ -30,6 +30,7 @@ import {
   WRAP_NEAR,
   formatYoctoToNear,
   getDevBuyCap,
+  getLaunchGasBufferYocto,
   getNearBalance,
   getNearlyConfig,
   getNearlyLaunchByToken,
@@ -39,6 +40,8 @@ import {
   type NearlyConfig,
   type NearlyTaxInfo,
 } from "@/lib/nearly";
+import { logAppError, type ParsedAppError } from "@/lib/error-logger";
+import { ErrorBanner } from "./ErrorBanner";
 import { NearstarterMascot } from "./BrandLogo";
 
 interface LaunchViewProps {
@@ -172,12 +175,14 @@ export function LaunchView({
   const [launchMode, setLaunchMode] = useState<"create" | "link">("create");
   const [accountId, setAccountId] = useState("");
   const [balanceYocto, setBalanceYocto] = useState("0");
+  const [availableBalanceYocto, setAvailableBalanceYocto] = useState("0");
   const [balanceNear, setBalanceNear] = useState("0");
   const [loadingBal, setLoadingBal] = useState(false);
   const [copiedAddr, setCopiedAddr] = useState(false);
 
   const [config, setConfig] = useState<NearlyConfig | null>(null);
   const [devBuyCapYocto, setDevBuyCapYocto] = useState<string>("");
+  const [gasBufferYocto, setGasBufferYocto] = useState<string>("305000000000000000000000");
 
   const [ownedProjects, setOwnedProjects] = useState<Project[]>([]);
   const [selectedProject, setSelectedProject] = useState<Project | null>(initialProject);
@@ -227,7 +232,7 @@ export function LaunchView({
   // Execution state
   const [busy, setBusy] = useState(false);
   const [progressMsg, setProgressMsg] = useState("");
-  const [error, setError] = useState("");
+  const [error, setError] = useState<ParsedAppError | string | null>(null);
   const [launchedResult, setLaunchedResult] = useState<{
     tokenAccount: string;
     symbol: string;
@@ -241,6 +246,7 @@ export function LaunchView({
     try {
       const b = await getNearBalance(acc);
       setBalanceYocto(b.yocto);
+      setAvailableBalanceYocto(b.availableYocto);
       setBalanceNear(b.nearFormatted);
     } finally {
       setLoadingBal(false);
@@ -253,6 +259,9 @@ export function LaunchView({
     void refreshBalance(id.userId);
     void getNearlyConfig()
       .then((c) => setConfig(c))
+      .catch(() => {});
+    void getLaunchGasBufferYocto()
+      .then((g) => setGasBufferYocto(g))
       .catch(() => {});
 
     void fetchProfile()
@@ -270,13 +279,30 @@ export function LaunchView({
 
   const applyProjectPrefill = (p: Project | null) => {
     setSelectedProject(p);
-    if (!p) return;
+    setError(null);
+    setLaunchedResult(null);
+    setIconUploadErr("");
+    if (!p) {
+      setName("");
+      setSymbol("");
+      setDescription("");
+      setIconUrl("");
+      setShowIconUrlInput(false);
+      setWebsite("");
+      setTwitter("");
+      setTelegram("");
+      setDevBuyNear("");
+      setFeeTo("");
+      setExistingTokenInput("");
+      return;
+    }
     setName((p.name || "").slice(0, 32));
     setSymbol(suggestSymbol(p.name || ""));
     setDescription((p.tagline || p.description || "").slice(0, 500));
     setIconUrl((p.logoUrl || "").slice(0, 16384));
     setWebsite((p.demoUrl || `https://nearstarter.online/p/${p.slug}`).slice(0, 200));
     setTwitter((p.ownerXHandle ? `https://x.com/${p.ownerXHandle}` : "").slice(0, 200));
+    setTelegram("");
   };
 
   // Contract rule: pool_fee < 10000 requires ticker account to sort before "wrap.near" AND no tax
@@ -395,14 +421,27 @@ export function LaunchView({
     return () => window.clearTimeout(t);
   }, [launchMode, iconBytes, textBytes, devBuyYocto, taxEnabled, parsedTax.tax, effectivePoolFee]);
 
-  const hasEnoughBalance = useMemo(() => {
-    if (!quoteTotalYocto) return true;
+  const totalRequiredYocto = useMemo(() => {
+    if (!quoteTotalYocto) return "";
     try {
-      return BigInt(balanceYocto || "0") >= BigInt(quoteTotalYocto);
+      return (BigInt(quoteTotalYocto) + BigInt(gasBufferYocto || "0")).toString();
     } catch {
-      return false;
+      return quoteTotalYocto;
     }
-  }, [balanceYocto, quoteTotalYocto]);
+  }, [quoteTotalYocto, gasBufferYocto]);
+
+  const { hasEnoughBalance, shortfallYocto } = useMemo(() => {
+    if (!totalRequiredYocto) return { hasEnoughBalance: true, shortfallYocto: "0" };
+    try {
+      const avail = BigInt(availableBalanceYocto || balanceYocto || "0");
+      const req = BigInt(totalRequiredYocto);
+      if (avail >= req) return { hasEnoughBalance: true, shortfallYocto: "0" };
+      // Add 0.001 NEAR padding so the user's top-up cleanly clears dust
+      return { hasEnoughBalance: false, shortfallYocto: (req - avail + 10n ** 21n).toString() };
+    } catch {
+      return { hasEnoughBalance: false, shortfallYocto: "0" };
+    }
+  }, [availableBalanceYocto, balanceYocto, totalRequiredYocto]);
 
   const validationError = useMemo(() => {
     if (name.trim().length > 32) return "Name must be at most 32 characters.";
@@ -455,7 +494,8 @@ export function LaunchView({
       setIconUrl(dataUri);
       setShowIconUrlInput(false);
     } catch (err) {
-      setIconUploadErr(err instanceof Error ? err.message : "Could not process image.");
+      const parsed = logAppError(err, "compressTokenImage", { fileSize: file.size, fileType: file.type });
+      setIconUploadErr(parsed.message);
     } finally {
       setUploadingIcon(false);
     }
@@ -463,7 +503,7 @@ export function LaunchView({
 
   const handleLaunch = async (e: React.FormEvent) => {
     e.preventDefault();
-    setError("");
+    setError(null);
     setLaunchedResult(null);
 
     const cleanName = name.trim();
@@ -485,9 +525,15 @@ export function LaunchView({
       return;
     }
     if (!hasEnoughBalance) {
-      setError(
-        `Insufficient NEAR balance. Need at least ${formatYoctoToNear(quoteTotalYocto, 4)} NEAR — fund your implicit account above first.`,
-      );
+      setError({
+        code: "NOT_ENOUGH_BALANCE",
+        title: "Insufficient NEAR Balance",
+        message: `Your wallet has ${balanceNear} Ⓝ, but NEAR requires ~${formatYoctoToNear(totalRequiredYocto, 4)} Ⓝ upfront (${formatYoctoToNear(quoteTotalYocto, 4)} Ⓝ contract cost + ~${formatYoctoToNear(gasBufferYocto, 3)} Ⓝ prepaid 300 TGas lock; unused gas is refunded). Add at least ${formatYoctoToNear(shortfallYocto, 4)} Ⓝ more.`,
+        hint: "Copy your signing NEAR address above, send NEAR to it, click Refresh, and try again.",
+        raw: `balance=${balanceYocto} available=${availableBalanceYocto} quote=${quoteTotalYocto} gasBuffer=${gasBufferYocto} required=${totalRequiredYocto}`,
+        context: "launchToken.preflight",
+        timestamp: new Date().toISOString(),
+      });
       return;
     }
 
@@ -534,7 +580,15 @@ export function LaunchView({
       });
       void refreshBalance(accountId);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Token launch failed");
+      const parsed = logAppError(err, "launchToken", {
+        symbol: cleanSymbol,
+        poolFee: effectivePoolFee,
+        feeMode,
+        quoteTotalYocto,
+        gasBufferYocto,
+        balanceYocto,
+      });
+      setError(parsed);
     } finally {
       setBusy(false);
       setProgressMsg("");
@@ -543,7 +597,7 @@ export function LaunchView({
 
   const handleLinkExisting = async (e: React.FormEvent) => {
     e.preventDefault();
-    setError("");
+    setError(null);
     setLaunchedResult(null);
     if (!selectedProject) {
       setError("Claim or add a project first so you can link a token to it.");
@@ -577,7 +631,11 @@ export function LaunchView({
       });
       setExistingTokenInput("");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not link token");
+      const parsed = logAppError(err, "linkExistingToken", {
+        tokenAccount: cleanToken,
+        projectSlug: selectedProject.slug,
+      });
+      setError(parsed);
     } finally {
       setBusy(false);
       setProgressMsg("");
@@ -721,7 +779,7 @@ export function LaunchView({
               })}
               <button
                 type="button"
-                onClick={() => setSelectedProject(null)}
+                onClick={() => applyProjectPrefill(null)}
                 className={`rounded-xl border-2 px-3 py-2 text-[12px] font-bold transition ${
                   !selectedProject
                     ? "border-[#1CB0F6] bg-[#1CB0F6]/15 text-white"
@@ -745,7 +803,7 @@ export function LaunchView({
               type="button"
               onClick={() => {
                 setLaunchMode("create");
-                setError("");
+                setError(null);
               }}
               className={`rounded-xl py-2 font-display text-[13px] font-bold transition ${
                 launchMode === "create"
@@ -759,7 +817,7 @@ export function LaunchView({
               type="button"
               onClick={() => {
                 setLaunchMode("link");
-                setError("");
+                setError(null);
               }}
               className={`rounded-xl py-2 font-display text-[13px] font-bold transition ${
                 launchMode === "link"
@@ -1250,31 +1308,51 @@ export function LaunchView({
                 </div>
               </div>
 
-              {/* Live On-Chain Cost Quote */}
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#2A3E49] bg-[#0E171D] px-4 py-3">
-                <div>
-                  <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#9EB3BF]">
-                    Live On-Chain Launch Cost (quote_launch)
-                  </p>
-                  <p className="text-[11px] font-semibold text-[#6C8493]">
-                    Includes NEP-141 token deploy, Rhea DCL pool ({effectivePoolFee / 10000}%), storage &amp; any first buy (excess refunded).
+              {/* Live On-Chain Cost Quote + Prepaid Gas Breakdown */}
+              <div className="space-y-2.5 rounded-2xl border border-[#2A3E49] bg-[#0E171D] px-4 py-3.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#9EB3BF]">
+                      Live On-Chain Launch Cost (quote_launch)
+                    </p>
+                    <p className="text-[11px] font-semibold text-[#6C8493]">
+                      Includes NEP-141 token deploy, Rhea DCL pool ({effectivePoolFee / 10000}%), storage &amp; any first buy (excess refunded).
+                    </p>
+                  </div>
+                  <p className="font-display text-[19px] font-bold tabular-nums text-[#FFC800]">
+                    {quoting
+                      ? "Quoting..."
+                      : quoteTotalYocto
+                        ? `${formatYoctoToNear(quoteTotalYocto, 4)} Ⓝ`
+                        : "—"}
                   </p>
                 </div>
-                <p className="font-display text-[20px] font-bold tabular-nums text-[#FFC800]">
-                  {quoting
-                    ? "Quoting..."
-                    : quoteTotalYocto
-                      ? `${formatYoctoToNear(quoteTotalYocto, 4)} Ⓝ`
-                      : "—"}
-                </p>
+
+                {quoteTotalYocto && (
+                  <div className="space-y-1 border-t border-[#1E313B] pt-2 text-[11.5px] font-semibold">
+                    <div className="flex items-center justify-between text-[#8FA5B2]">
+                      <span>Prepaid gas lock (300 TGas — unused refunded on-chain)</span>
+                      <span className="font-mono-code tabular-nums text-[#DCE8EE]">
+                        ~{formatYoctoToNear(gasBufferYocto, 3)} Ⓝ
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between text-[#DCE8EE]">
+                      <span className="font-extrabold">Wallet balance required upfront</span>
+                      <span className="font-mono-code font-black tabular-nums text-[#58CC02]">
+                        ~{formatYoctoToNear(totalRequiredYocto, 4)} Ⓝ
+                      </span>
+                    </div>
+                    {!hasEnoughBalance && (
+                      <p className="pt-1 text-[11.5px] font-extrabold text-[#FFC800]">
+                        Your wallet has {balanceNear} Ⓝ — add at least{" "}
+                        {formatYoctoToNear(shortfallYocto, 4)} Ⓝ more to cover upfront gas lock.
+                      </p>
+                    )}
+                  </div>
+                )}
               </div>
 
-              {(validationError || error) && (
-                <div className="flex items-start gap-2 rounded-xl border border-[#FF4B4B]/40 bg-[#FF4B4B]/12 px-3.5 py-2.5 text-[12px] font-extrabold text-[#FF7B7B]">
-                  <AlertCircle className="mt-0.5 size-4 shrink-0" />
-                  <span>{error || validationError}</span>
-                </div>
-              )}
+              <ErrorBanner error={error || (validationError ? validationError : null)} />
 
               <button
                 type="submit"
@@ -1313,12 +1391,7 @@ export function LaunchView({
                 placeholder="e.g. starter.nearlytrade.near"
                 className="h-11 w-full rounded-xl border-2 border-[#2A3E49] bg-[#0E171D] px-3.5 font-mono-code text-[13px] font-bold text-white focus:border-[#1CB0F6] focus:outline-none"
               />
-              {error && (
-                <div className="flex items-start gap-2 rounded-xl border border-[#FF4B4B]/40 bg-[#FF4B4B]/12 px-3.5 py-2.5 text-[12px] font-extrabold text-[#FF7B7B]">
-                  <AlertCircle className="mt-0.5 size-4 shrink-0" />
-                  <span>{error}</span>
-                </div>
-              )}
+              <ErrorBanner error={error} />
               <button
                 type="submit"
                 disabled={busy || !selectedProject}

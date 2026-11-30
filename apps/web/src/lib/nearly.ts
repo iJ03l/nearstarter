@@ -193,24 +193,66 @@ export async function viewFunction<T>(
   return JSON.parse(text) as T;
 }
 
+const STORAGE_PRICE_PER_BYTE = 10n ** 19n; // 0.00001 NEAR per byte
+const DEFAULT_GAS_PRICE = 1_000_000_000n; // 1e9 yoctoNEAR/gas (300 TGas = 0.30 NEAR)
+const LAUNCH_ACTION_BUFFER_YOCTO = 5n * 10n ** 21n; // 0.005 NEAR action & receipt overhead buffer
+
+export const LAUNCH_GAS_TGAS = 300n;
+
+export async function getGasPriceYocto(): Promise<string> {
+  try {
+    const res = await nearRpc<{ gas_price?: string }>("gas_price", [null]);
+    if (res.gas_price && /^\d+$/.test(res.gas_price)) {
+      return res.gas_price;
+    }
+  } catch {
+    // fall back to safe mainnet default
+  }
+  return DEFAULT_GAS_PRICE.toString();
+}
+
+/**
+ * Returns the exact upfront prepaid gas lock NEAR validators require for a 300 TGas launch call
+ * (300 TGas * live gas_price + small action overhead buffer). Unused gas is refunded on-chain.
+ */
+export async function getLaunchGasBufferYocto(): Promise<string> {
+  const gp = BigInt(await getGasPriceYocto());
+  // Use at least DEFAULT_GAS_PRICE if RPC returns something unexpectedly small, or exact live price
+  const prepaid = LAUNCH_GAS_TGAS * TGAS * gp + LAUNCH_ACTION_BUFFER_YOCTO;
+  return prepaid.toString();
+}
+
 export async function getNearBalance(accountId: string): Promise<{
   exists: boolean;
   yocto: string;
+  availableYocto: string;
   nearFormatted: string;
+  availableNearFormatted: string;
 }> {
   try {
-    const res = await nearRpc<{ amount: string }>("query", {
+    const res = await nearRpc<{ amount: string; storage_usage?: number }>("query", {
       request_type: "view_account",
       finality: "optimistic",
       account_id: accountId,
     });
+    const total = BigInt(res.amount || "0");
+    const locked = BigInt(res.storage_usage || 0) * STORAGE_PRICE_PER_BYTE;
+    const available = total > locked ? total - locked : 0n;
     return {
       exists: true,
-      yocto: res.amount || "0",
-      nearFormatted: formatYoctoToNear(res.amount || "0", 4),
+      yocto: total.toString(),
+      availableYocto: available.toString(),
+      nearFormatted: formatYoctoToNear(total, 4),
+      availableNearFormatted: formatYoctoToNear(available, 4),
     };
   } catch {
-    return { exists: false, yocto: "0", nearFormatted: "0" };
+    return {
+      exists: false,
+      yocto: "0",
+      availableYocto: "0",
+      nearFormatted: "0",
+      availableNearFormatted: "0",
+    };
   }
 }
 

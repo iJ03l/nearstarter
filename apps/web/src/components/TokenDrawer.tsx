@@ -28,6 +28,8 @@ import {
   sellTokenOnRhea,
   type TokenLiveStats,
 } from "@/lib/nearly";
+import { logAppError, type ParsedAppError } from "@/lib/error-logger";
+import { ErrorBanner } from "./ErrorBanner";
 
 interface TokenDrawerProps {
   project: Project;
@@ -51,7 +53,7 @@ export function TokenDrawer({ project, onClose }: TokenDrawerProps) {
   const [quoting, setQuoting] = useState(false);
   const [swapping, setSwapping] = useState(false);
   const [swapMsg, setSwapMsg] = useState("");
-  const [swapErr, setSwapErr] = useState("");
+  const [swapErr, setSwapErr] = useState<ParsedAppError | string | null>(null);
 
   const loadAll = useCallback(async () => {
     if (!tokenAccount) return;
@@ -127,7 +129,7 @@ export function TokenDrawer({ project, onClose }: TokenDrawerProps) {
     e.preventDefault();
     const poolId = stats?.poolId || project.tokenPoolId || "";
     if (!poolId || !tokenAccount || swapping) return;
-    setSwapErr("");
+    setSwapErr(null);
     setSwapMsg("");
     setSwapping(true);
     try {
@@ -159,7 +161,14 @@ export function TokenDrawer({ project, onClose }: TokenDrawerProps) {
       setSwapMsg(`Swap confirmed! Tx: ${txHash.slice(0, 10)}...`);
       await loadAll();
     } catch (err) {
-      setSwapErr(err instanceof Error ? err.message : "Swap failed — check your NEAR balance");
+      setSwapErr(
+        logAppError(err, side === "buy" ? "buyTokenOnRhea" : "sellTokenOnRhea", {
+          tokenAccount,
+          poolId,
+          side,
+          amountInput,
+        }),
+      );
     } finally {
       setSwapping(false);
     }
@@ -305,7 +314,7 @@ export function TokenDrawer({ project, onClose }: TokenDrawerProps) {
                 onClick={() => {
                   setSide("buy");
                   setAmountInput("0.5");
-                  setSwapErr("");
+                  setSwapErr(null);
                   setSwapMsg("");
                 }}
                 className={`rounded-lg py-1.5 font-display text-[12.5px] font-bold transition ${
@@ -319,7 +328,7 @@ export function TokenDrawer({ project, onClose }: TokenDrawerProps) {
                 onClick={() => {
                   setSide("sell");
                   setAmountInput("1000");
-                  setSwapErr("");
+                  setSwapErr(null);
                   setSwapMsg("");
                 }}
                 className={`rounded-lg py-1.5 font-display text-[12.5px] font-bold transition ${
@@ -362,7 +371,7 @@ export function TokenDrawer({ project, onClose }: TokenDrawerProps) {
               </span>
             </div>
 
-            {swapErr && <p className="text-[11.5px] font-extrabold text-[#FF7B7B]">{swapErr}</p>}
+            <ErrorBanner error={swapErr} />
             {swapMsg && <p className="text-[11.5px] font-extrabold text-[#58CC02]">{swapMsg}</p>}
 
             <button
