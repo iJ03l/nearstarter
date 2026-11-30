@@ -23,12 +23,18 @@ import {
   getOrCreateJudgeIdentity,
 } from "@/lib/api";
 import {
+  NEARLY_FACTORY,
+  WRAP_NEAR,
   formatYoctoToNear,
+  getDevBuyCap,
   getNearBalance,
+  getNearlyConfig,
   getNearlyLaunchByToken,
   launchTokenOnNearly,
   parseNearToYocto,
   quoteNearlyLaunch,
+  type NearlyConfig,
+  type NearlyTaxInfo,
 } from "@/lib/nearly";
 import { NearstarterMascot } from "./BrandLogo";
 
@@ -38,6 +44,23 @@ interface LaunchViewProps {
   onPrepareProject: () => void;
   onTokenAttached?: (project: Project, profile: UserProfile) => void;
 }
+
+const POOL_FEE_OPTIONS: Array<{ value: 10000 | 2000 | 400 | 100; label: string; note: string }> = [
+  { value: 10000, label: "1%", note: "Default" },
+  { value: 2000, label: "0.2%", note: "Low fee" },
+  { value: 400, label: "0.04%", note: "+floor order" },
+  { value: 100, label: "0.01%", note: "No first buy" },
+];
+
+const FEE_MODE_OPTIONS: Array<{
+  value: "creator" | "burn" | "holders";
+  label: string;
+  desc: string;
+}> = [
+  { value: "creator", label: "Creator", desc: "60% pool fees paid to creator (or fee_to)" },
+  { value: "burn", label: "Burn", desc: "60% share buys back & burns the token" },
+  { value: "holders", label: "Holders", desc: "60% share paid pro-rata to holders" },
+];
 
 function dedupeProjects(list: Project[]): Project[] {
   const seen = new Set<string>();
@@ -57,6 +80,17 @@ function suggestSymbol(name: string): string {
   return alnum.slice(0, 8) || "NEAR";
 }
 
+function isValidHttpUrl(v: string): boolean {
+  if (!v.trim()) return true;
+  return /^https?:\/\/.+/i.test(v.trim()) && v.trim().length <= 200;
+}
+
+function isValidIconUri(v: string): boolean {
+  const s = v.trim();
+  if (!s) return true;
+  return /^(https:\/\/|ipfs:\/\/|data:image\/)/i.test(s);
+}
+
 export function LaunchView({
   initialProject = null,
   onExploreFeed,
@@ -70,26 +104,43 @@ export function LaunchView({
   const [loadingBal, setLoadingBal] = useState(false);
   const [copiedAddr, setCopiedAddr] = useState(false);
 
+  const [config, setConfig] = useState<NearlyConfig | null>(null);
+  const [devBuyCapYocto, setDevBuyCapYocto] = useState<string>("");
+
   const [ownedProjects, setOwnedProjects] = useState<Project[]>([]);
   const [selectedProject, setSelectedProject] = useState<Project | null>(initialProject);
 
-  // Launch form fields
+  // Core metadata fields
   const [name, setName] = useState(initialProject?.name?.slice(0, 32) || "");
   const [symbol, setSymbol] = useState(initialProject ? suggestSymbol(initialProject.name) : "");
   const [description, setDescription] = useState(
     (initialProject?.tagline || initialProject?.description || "").slice(0, 500),
   );
-  const [iconUrl, setIconUrl] = useState(initialProject?.logoUrl || "");
+  const [iconUrl, setIconUrl] = useState((initialProject?.logoUrl || "").slice(0, 16384));
   const [website, setWebsite] = useState(
-    initialProject?.demoUrl ||
-      (initialProject ? `https://nearstarter.online/p/${initialProject.slug}` : ""),
+    (
+      initialProject?.demoUrl ||
+      (initialProject ? `https://nearstarter.online/p/${initialProject.slug}` : "")
+    ).slice(0, 200),
   );
   const [twitter, setTwitter] = useState(
-    initialProject?.ownerXHandle ? `https://x.com/${initialProject.ownerXHandle}` : "",
+    (initialProject?.ownerXHandle ? `https://x.com/${initialProject.ownerXHandle}` : "").slice(0, 200),
   );
+  const [telegram, setTelegram] = useState("");
+
+  // Pool fee tier (10000 | 2000 | 400 | 100) AND Fee mode (creator | burn | holders)
+  const [poolFee, setPoolFee] = useState<10000 | 2000 | 400 | 100>(10000);
   const [feeMode, setFeeMode] = useState<"creator" | "burn" | "holders">("creator");
-  const [devBuyNear, setDevBuyNear] = useState("");
   const [feeTo, setFeeTo] = useState("");
+  const [devBuyNear, setDevBuyNear] = useState("");
+
+  // Optional Buy/Sell Tax (up to 4% each, split must total 100%)
+  const [taxEnabled, setTaxEnabled] = useState(false);
+  const [buyTaxPct, setBuyTaxPct] = useState("1");
+  const [sellTaxPct, setSellTaxPct] = useState("1");
+  const [taxCreatorPct, setTaxCreatorPct] = useState("50");
+  const [taxBurnPct, setTaxBurnPct] = useState("25");
+  const [taxHoldersPct, setTaxHoldersPct] = useState("25");
 
   // Live on-chain quote
   const [quoteTotalYocto, setQuoteTotalYocto] = useState("");
@@ -125,6 +176,9 @@ export function LaunchView({
     const id = getOrCreateJudgeIdentity();
     setAccountId(id.userId);
     void refreshBalance(id.userId);
+    void getNearlyConfig()
+      .then((c) => setConfig(c))
+      .catch(() => {});
 
     void fetchProfile()
       .then((res) => {
@@ -145,12 +199,46 @@ export function LaunchView({
     setName((p.name || "").slice(0, 32));
     setSymbol(suggestSymbol(p.name || ""));
     setDescription((p.tagline || p.description || "").slice(0, 500));
-    setIconUrl(p.logoUrl || "");
-    setWebsite(p.demoUrl || `https://nearstarter.online/p/${p.slug}`);
-    setTwitter(p.ownerXHandle ? `https://x.com/${p.ownerXHandle}` : "");
+    setIconUrl((p.logoUrl || "").slice(0, 16384));
+    setWebsite((p.demoUrl || `https://nearstarter.online/p/${p.slug}`).slice(0, 200));
+    setTwitter((p.ownerXHandle ? `https://x.com/${p.ownerXHandle}` : "").slice(0, 200));
   };
 
-  // Compute UTF-8 byte lengths for quote_launch
+  // Contract rule: pool_fee < 10000 requires ticker account to sort before "wrap.near" AND no tax
+  const tickerSortsBeforeWrap = useMemo(() => {
+    const clean = symbol.trim().toLowerCase();
+    if (!clean) return true;
+    return `${clean}.${NEARLY_FACTORY}` < WRAP_NEAR;
+  }, [symbol]);
+
+  const lowerFeeDisabledReason = useMemo(() => {
+    if (taxEnabled) return "Lower pool fees (<1%) cannot be combined with a buy/sell tax.";
+    if (!tickerSortsBeforeWrap) {
+      return `Lower pool fees (<1%) require a ticker that sorts before "${WRAP_NEAR}" (starts before W).`;
+    }
+    return "";
+  }, [taxEnabled, tickerSortsBeforeWrap]);
+
+  const effectivePoolFee: 10000 | 2000 | 400 | 100 = lowerFeeDisabledReason ? 10000 : poolFee;
+
+  // Auto-reset poolFee to 10000 if it becomes disallowed
+  useEffect(() => {
+    if (lowerFeeDisabledReason && poolFee !== 10000) {
+      setPoolFee(10000);
+    }
+  }, [lowerFeeDisabledReason, poolFee]);
+
+  // Fetch live dev_buy cap for the active pool fee
+  useEffect(() => {
+    void getDevBuyCap(effectivePoolFee)
+      .then((cap) => setDevBuyCapYocto(cap || ""))
+      .catch(() => setDevBuyCapYocto(""));
+  }, [effectivePoolFee]);
+
+  // Compute exact UTF-8 byte lengths & tax payload
+  const maxIconBytes = config?.max_icon_bytes ?? 16384;
+  const creatorSharePct = config ? Math.round(config.creator_fee_share_bps / 100) : 60;
+
   const { textBytes, iconBytes } = useMemo(() => {
     const enc = new TextEncoder();
     const tb =
@@ -158,29 +246,79 @@ export function LaunchView({
       enc.encode(symbol.trim().toUpperCase()).length +
       enc.encode(description.trim()).length +
       enc.encode(website.trim()).length +
-      enc.encode(twitter.trim()).length;
+      enc.encode(twitter.trim()).length +
+      enc.encode(telegram.trim()).length;
     const ib = enc.encode(iconUrl.trim()).length;
     return { textBytes: Math.max(4, tb), iconBytes: ib };
-  }, [name, symbol, description, website, twitter, iconUrl]);
+  }, [name, symbol, description, website, twitter, telegram, iconUrl]);
 
-  // Live quote_launch RPC call
+  const parsedTax = useMemo<{ tax: NearlyTaxInfo | null; error: string }>(() => {
+    if (!taxEnabled) return { tax: null, error: "" };
+    const buyBps = Math.round(Number(buyTaxPct || "0") * 100);
+    const sellBps = Math.round(Number(sellTaxPct || "0") * 100);
+    const cBps = Math.round(Number(taxCreatorPct || "0") * 100);
+    const bBps = Math.round(Number(taxBurnPct || "0") * 100);
+    const hBps = Math.round(Number(taxHoldersPct || "0") * 100);
+
+    if (Number.isNaN(buyBps) || Number.isNaN(sellBps) || buyBps < 0 || sellBps < 0) {
+      return { tax: null, error: "Tax percentages must be 0% to 4%." };
+    }
+    if (buyBps > 400 || sellBps > 400) {
+      return { tax: null, error: "Max 4% buy tax and 4% sell tax (5% total with 1% pool fee)." };
+    }
+    if (buyBps === 0 && sellBps === 0) {
+      return { tax: null, error: "Set buy or sell tax above 0%, or disable tax." };
+    }
+    if (cBps < 0 || bBps < 0 || hBps < 0 || cBps + bBps + hBps !== 10000) {
+      return {
+        tax: null,
+        error: `Tax split must total 100% (currently ${((cBps + bBps + hBps) / 100).toFixed(0)}%).`,
+      };
+    }
+    return {
+      tax: {
+        buy_bps: buyBps,
+        sell_bps: sellBps,
+        creator_bps: cBps,
+        burn_bps: bBps,
+        holders_bps: hBps,
+      },
+      error: "",
+    };
+  }, [taxEnabled, buyTaxPct, sellTaxPct, taxCreatorPct, taxBurnPct, taxHoldersPct]);
+
+  const devBuyYocto = useMemo(() => {
+    if (effectivePoolFee === 100 || !devBuyNear.trim()) return "0";
+    return parseNearToYocto(devBuyNear);
+  }, [effectivePoolFee, devBuyNear]);
+
+  const devBuyOverCap = useMemo(() => {
+    if (!devBuyCapYocto || devBuyYocto === "0") return false;
+    try {
+      return BigInt(devBuyYocto) > BigInt(devBuyCapYocto);
+    } catch {
+      return false;
+    }
+  }, [devBuyCapYocto, devBuyYocto]);
+
+  // Live quote_launch RPC call (includes poolFee + tax + devBuy + iconBytes + textBytes)
   useEffect(() => {
     if (launchMode !== "create") return;
     const t = window.setTimeout(() => {
       setQuoting(true);
-      const devBuyYocto = devBuyNear.trim() ? parseNearToYocto(devBuyNear) : null;
       void quoteNearlyLaunch({
         iconBytes,
-        devBuyYocto,
-        tax: false,
+        devBuyYocto: devBuyYocto !== "0" ? devBuyYocto : null,
+        tax: Boolean(taxEnabled && parsedTax.tax),
         textBytes,
+        poolFee: effectivePoolFee,
       })
         .then((q) => setQuoteTotalYocto(q.total || ""))
         .catch(() => setQuoteTotalYocto(""))
         .finally(() => setQuoting(false));
     }, 350);
     return () => window.clearTimeout(t);
-  }, [launchMode, iconBytes, textBytes, devBuyNear]);
+  }, [launchMode, iconBytes, textBytes, devBuyYocto, taxEnabled, parsedTax.tax, effectivePoolFee]);
 
   const hasEnoughBalance = useMemo(() => {
     if (!quoteTotalYocto) return true;
@@ -190,6 +328,37 @@ export function LaunchView({
       return false;
     }
   }, [balanceYocto, quoteTotalYocto]);
+
+  const validationError = useMemo(() => {
+    if (name.trim().length > 32) return "Name must be at most 32 characters.";
+    if (description.length > 500) return "Description must be at most 500 characters.";
+    if (iconUrl.trim() && !isValidIconUri(iconUrl)) {
+      return "Icon must be an https://, ipfs://, or data:image/ URI.";
+    }
+    if (iconBytes > maxIconBytes) {
+      return `Icon exceeds max size (${Math.round(maxIconBytes / 1024)} KB).`;
+    }
+    if (!isValidHttpUrl(website)) return "Website must start with https:// or http:// (max 200 chars).";
+    if (!isValidHttpUrl(twitter)) return "Twitter/X link must start with https:// or http:// (max 200 chars).";
+    if (!isValidHttpUrl(telegram)) return "Telegram link must start with https:// or http:// (max 200 chars).";
+    if (devBuyOverCap) {
+      return `First buy exceeds contract cap (${formatYoctoToNear(devBuyCapYocto, 4)} NEAR max).`;
+    }
+    if (parsedTax.error) return parsedTax.error;
+    return "";
+  }, [
+    name,
+    description,
+    iconUrl,
+    iconBytes,
+    maxIconBytes,
+    website,
+    twitter,
+    telegram,
+    devBuyOverCap,
+    devBuyCapYocto,
+    parsedTax.error,
+  ]);
 
   const handleCopyAddr = () => {
     if (!accountId || !navigator.clipboard) return;
@@ -210,7 +379,11 @@ export function LaunchView({
       return;
     }
     if (!/^[A-Z0-9]{2,12}$/.test(cleanSymbol)) {
-      setError("Symbol must be 2–12 uppercase letters or digits.");
+      setError("Symbol must be 2–12 uppercase ASCII letters or digits.");
+      return;
+    }
+    if (validationError) {
+      setError(validationError);
       return;
     }
     if (!quoteTotalYocto) {
@@ -227,7 +400,6 @@ export function LaunchView({
     setBusy(true);
     setProgressMsg("Preparing NEAR mainnet launch transaction...");
     try {
-      const devBuyYocto = devBuyNear.trim() ? parseNearToYocto(devBuyNear) : null;
       const res = await launchTokenOnNearly(
         {
           name: cleanName,
@@ -237,17 +409,18 @@ export function LaunchView({
           links: {
             website: website.trim() || null,
             twitter: twitter.trim() || null,
-            telegram: null,
+            telegram: telegram.trim() || null,
           },
-          dev_buy: devBuyYocto && devBuyYocto !== "0" ? devBuyYocto : null,
+          dev_buy: effectivePoolFee !== 100 && devBuyYocto !== "0" ? devBuyYocto : null,
           fee_mode: feeMode,
-          fee_to: feeTo.trim() || null,
+          fee_to: feeMode === "creator" && feeTo.trim() ? feeTo.trim() : null,
+          pool_fee: effectivePoolFee,
+          tax: taxEnabled ? parsedTax.tax : null,
         },
         quoteTotalYocto,
         setProgressMsg,
       );
 
-      // Attach the launched token to the selected Nearstarter project!
       if (selectedProject) {
         setProgressMsg("Linking live token to your project on Nearstarter...");
         const attached = await attachProjectToken(selectedProject.slug, {
@@ -333,7 +506,7 @@ export function LaunchView({
               <p className="mt-1.5 text-[13px] font-semibold leading-relaxed text-[#B8CBD5]">
                 Signed directly in your browser against{" "}
                 <code className="rounded bg-[#0E171D] px-1.5 py-0.5 text-[#FFC800]">nearlytrade.near</code>{" "}
-                with instant Rhea DCL liquidity. Zero API keys, zero custody — you keep creator pool fees.
+                with instant Rhea DCL liquidity. Zero API keys, zero custody — you keep {creatorSharePct}% creator pool fees.
               </p>
             </div>
             <NearstarterMascot size={62} mood="happy" className="hidden shrink-0 sm:block" />
@@ -505,128 +678,340 @@ export function LaunchView({
           </div>
 
           {launchMode === "create" ? (
-            <form onSubmit={handleLaunch} className="mt-4 space-y-3.5">
+            <form onSubmit={handleLaunch} className="mt-4 space-y-4">
+              {/* Name & Symbol */}
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div>
-                  <label className="text-[11px] font-extrabold uppercase tracking-wider text-[#9EB3BF]">
-                    Token Name (1–32 chars) *
-                  </label>
+                  <div className="flex items-center justify-between text-[11px] font-extrabold uppercase tracking-wider text-[#9EB3BF]">
+                    <label>Token Name *</label>
+                    <span className={name.length >= 32 ? "text-[#FFC800]" : "text-[#6C8493]"}>
+                      {name.length}/32
+                    </span>
+                  </div>
                   <input
                     type="text"
                     required
                     maxLength={32}
                     value={name}
-                    onChange={(e) => setName(e.target.value)}
+                    onChange={(e) => setName(e.target.value.slice(0, 32))}
                     placeholder="e.g. Sphinx AI"
                     className="mt-1 h-10 w-full rounded-xl border-2 border-[#2A3E49] bg-[#0E171D] px-3 text-[13px] font-bold text-white focus:border-[#FFC800] focus:outline-none"
                   />
                 </div>
                 <div>
-                  <label className="text-[11px] font-extrabold uppercase tracking-wider text-[#9EB3BF]">
-                    Ticker Symbol (2–12 ASCII) *
-                  </label>
+                  <div className="flex items-center justify-between text-[11px] font-extrabold uppercase tracking-wider text-[#9EB3BF]">
+                    <label>Ticker Symbol (ASCII) *</label>
+                    <span className="text-[#6C8493]">{symbol.length}/12</span>
+                  </div>
                   <input
                     type="text"
                     required
                     maxLength={12}
                     value={symbol}
-                    onChange={(e) => setSymbol(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ""))}
+                    onChange={(e) =>
+                      setSymbol(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 12))
+                    }
                     placeholder="e.g. SPHINX"
                     className="mt-1 h-10 w-full rounded-xl border-2 border-[#2A3E49] bg-[#0E171D] px-3 font-mono-code text-[13px] font-bold text-white focus:border-[#FFC800] focus:outline-none"
                   />
                 </div>
               </div>
 
+              {/* Description with live 500-char limit */}
               <div>
-                <label className="text-[11px] font-extrabold uppercase tracking-wider text-[#9EB3BF]">
-                  Description (up to 500 chars)
-                </label>
+                <div className="flex items-center justify-between text-[11px] font-extrabold uppercase tracking-wider text-[#9EB3BF]">
+                  <label>Description (Optional)</label>
+                  <span
+                    className={
+                      description.length > 500
+                        ? "text-[#FF4B4B]"
+                        : description.length >= 450
+                          ? "text-[#FFC800]"
+                          : "text-[#6C8493]"
+                    }
+                  >
+                    {description.length}/500
+                  </span>
+                </div>
                 <textarea
                   rows={2}
                   maxLength={500}
                   value={description}
-                  onChange={(e) => setDescription(e.target.value)}
+                  onChange={(e) => setDescription(e.target.value.slice(0, 500))}
                   placeholder="Backed by real shipping NEAR demos on nearstarter..."
                   className="mt-1 w-full rounded-xl border-2 border-[#2A3E49] bg-[#0E171D] p-2.5 text-[12.5px] font-semibold text-white focus:border-[#FFC800] focus:outline-none"
                 />
               </div>
 
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                <div>
+              {/* Pool Fee Tier (Rhea DCL pool_fee: 10000 | 2000 | 400 | 100) */}
+              <div className="rounded-2xl border border-[#20323C] bg-[#0E171D] p-3.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <label className="text-[11px] font-extrabold uppercase tracking-wider text-[#9EB3BF]">
-                    Pool Fee Mode
+                    Rhea DCL Pool Fee Tier (`pool_fee`)
                   </label>
-                  <select
-                    value={feeMode}
-                    onChange={(e) => setFeeMode(e.target.value as "creator" | "burn" | "holders")}
-                    className="mt-1 h-10 w-full rounded-xl border-2 border-[#2A3E49] bg-[#0E171D] px-2.5 text-[12.5px] font-bold text-white focus:border-[#FFC800] focus:outline-none"
-                  >
-                    <option value="creator">Creator Earns Fees</option>
-                    <option value="burn">Buyback &amp; Burn</option>
-                    <option value="holders">Pay Token Holders</option>
-                  </select>
+                  <span className="text-[11px] font-bold text-[#6C8493]">
+                    NEAR pair · fixed at launch
+                  </span>
                 </div>
-                <div>
+                <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4">
+                  {POOL_FEE_OPTIONS.map((opt) => {
+                    const disabled = opt.value < 10000 && Boolean(lowerFeeDisabledReason);
+                    const active = effectivePoolFee === opt.value;
+                    return (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        disabled={disabled}
+                        onClick={() => setPoolFee(opt.value)}
+                        className={`rounded-xl border-2 px-2.5 py-2 text-left transition ${
+                          active
+                            ? "border-[#FFC800] bg-[#FFC800]/15 text-white"
+                            : disabled
+                              ? "cursor-not-allowed border-[#20323C] bg-[#131F24]/50 text-[#4D6472] opacity-55"
+                              : "border-[#2A3E49] bg-[#131F24] text-[#9EB3BF] hover:border-[#58CC02] hover:text-white"
+                        }`}
+                      >
+                        <p className="font-display text-[14px] font-bold">{opt.label}</p>
+                        <p className="text-[10px] font-bold opacity-80">{opt.note}</p>
+                      </button>
+                    );
+                  })}
+                </div>
+                {lowerFeeDisabledReason && (
+                  <p className="mt-2 text-[11px] font-semibold text-[#FFC800]">
+                    {lowerFeeDisabledReason}
+                  </p>
+                )}
+              </div>
+
+              {/* Fee Mode (fee_mode: creator | burn | holders) */}
+              <div className="rounded-2xl border border-[#20323C] bg-[#0E171D] p-3.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <label className="text-[11px] font-extrabold uppercase tracking-wider text-[#9EB3BF]">
-                    First Buy (Optional NEAR)
+                    Creator Fee Mode (`fee_mode`)
                   </label>
+                  <span className="text-[11px] font-bold text-[#6C8493]">
+                    {creatorSharePct}% creator · 20% protocol · 10% referral · 10% NEARLY
+                  </span>
+                </div>
+                <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-3">
+                  {FEE_MODE_OPTIONS.map((opt) => {
+                    const active = feeMode === opt.value;
+                    return (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        onClick={() => setFeeMode(opt.value)}
+                        className={`rounded-xl border-2 p-2.5 text-left transition ${
+                          active
+                            ? "border-[#58CC02] bg-[#58CC02]/15 text-white"
+                            : "border-[#2A3E49] bg-[#131F24] text-[#9EB3BF] hover:border-[#58CC02] hover:text-white"
+                        }`}
+                      >
+                        <p className="font-display text-[13.5px] font-bold">{opt.label}</p>
+                        <p className="mt-0.5 text-[10.5px] font-semibold leading-snug opacity-85">
+                          {opt.desc}
+                        </p>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* First Buy (dev_buy) + Fee Recipient (creator mode only) */}
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <div className="flex items-center justify-between text-[11px] font-extrabold uppercase tracking-wider text-[#9EB3BF]">
+                    <label>First Buy (Optional NEAR)</label>
+                    <span className="text-[#6C8493]">
+                      {effectivePoolFee === 100
+                        ? "Disabled at 0.01%"
+                        : devBuyCapYocto
+                          ? `Max ${formatYoctoToNear(devBuyCapYocto, 2)} Ⓝ`
+                          : `Max ${(config?.max_dev_buy_bps ?? 400) / 100}% supply`}
+                    </span>
+                  </div>
                   <input
                     type="text"
                     inputMode="decimal"
-                    value={devBuyNear}
+                    disabled={effectivePoolFee === 100}
+                    value={effectivePoolFee === 100 ? "" : devBuyNear}
                     onChange={(e) => setDevBuyNear(e.target.value)}
-                    placeholder="0"
-                    className="mt-1 h-10 w-full rounded-xl border-2 border-[#2A3E49] bg-[#0E171D] px-3 font-mono-code text-[13px] font-bold text-white focus:border-[#FFC800] focus:outline-none"
+                    placeholder={effectivePoolFee === 100 ? "Unavailable at 0.01% fee" : "0"}
+                    className="mt-1 h-10 w-full rounded-xl border-2 border-[#2A3E49] bg-[#0E171D] px-3 font-mono-code text-[13px] font-bold text-white focus:border-[#FFC800] focus:outline-none disabled:opacity-45"
                   />
                 </div>
                 <div>
                   <label className="text-[11px] font-extrabold uppercase tracking-wider text-[#9EB3BF]">
-                    Fee Recipient (Optional)
+                    Fee Recipient (`fee_to`, Optional)
                   </label>
                   <input
                     type="text"
-                    value={feeTo}
+                    disabled={feeMode !== "creator"}
+                    value={feeMode === "creator" ? feeTo : ""}
                     onChange={(e) => setFeeTo(e.target.value)}
-                    placeholder="Default: your account"
-                    className="mt-1 h-10 w-full rounded-xl border-2 border-[#2A3E49] bg-[#0E171D] px-3 text-[12px] font-semibold text-white placeholder:text-[#526976] focus:border-[#FFC800] focus:outline-none"
+                    placeholder={
+                      feeMode === "creator"
+                        ? "Default: your signing NEAR account"
+                        : `Not used in ${feeMode} mode`
+                    }
+                    className="mt-1 h-10 w-full rounded-xl border-2 border-[#2A3E49] bg-[#0E171D] px-3 text-[12px] font-semibold text-white placeholder:text-[#526976] focus:border-[#FFC800] focus:outline-none disabled:opacity-45"
                   />
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                <div>
-                  <label className="text-[11px] font-extrabold uppercase tracking-wider text-[#9EB3BF]">
-                    Icon URL (Optional)
-                  </label>
+              {/* Optional Buy/Sell Tax */}
+              <div className="rounded-2xl border border-[#20323C] bg-[#0E171D] p-3.5">
+                <label className="flex cursor-pointer items-center justify-between gap-2">
+                  <div>
+                    <p className="text-[12px] font-extrabold text-white">
+                      Optional Buy / Sell Tax (0%–4% per side)
+                    </p>
+                    <p className="text-[11px] font-semibold text-[#6C8493]">
+                      Requires 1% pool fee (max 5% combined). Split across Creator / Burn / Holders must total 100%.
+                    </p>
+                  </div>
                   <input
-                    type="url"
+                    type="checkbox"
+                    checked={taxEnabled}
+                    onChange={(e) => setTaxEnabled(e.target.checked)}
+                    className="size-4 accent-[#FFC800]"
+                  />
+                </label>
+
+                {taxEnabled && (
+                  <div className="mt-3 space-y-2.5 border-t border-[#20323C] pt-3">
+                    <div className="grid grid-cols-2 gap-2.5">
+                      <div>
+                        <label className="text-[10.5px] font-extrabold uppercase text-[#9EB3BF]">
+                          Buy Tax % (0–4)
+                        </label>
+                        <input
+                          type="number"
+                          min={0}
+                          max={4}
+                          step={0.1}
+                          value={buyTaxPct}
+                          onChange={(e) => setBuyTaxPct(e.target.value)}
+                          className="mt-1 h-9 w-full rounded-xl border border-[#2A3E49] bg-[#131F24] px-3 font-mono-code text-[12.5px] font-bold text-white"
+                        />
+                      </div>
+                      <div>
+                        <label className="text-[10.5px] font-extrabold uppercase text-[#9EB3BF]">
+                          Sell Tax % (0–4)
+                        </label>
+                        <input
+                          type="number"
+                          min={0}
+                          max={4}
+                          step={0.1}
+                          value={sellTaxPct}
+                          onChange={(e) => setSellTaxPct(e.target.value)}
+                          className="mt-1 h-9 w-full rounded-xl border border-[#2A3E49] bg-[#131F24] px-3 font-mono-code text-[12.5px] font-bold text-white"
+                        />
+                      </div>
+                    </div>
+                    <div className="grid grid-cols-3 gap-2">
+                      <div>
+                        <label className="text-[10.5px] font-extrabold uppercase text-[#9EB3BF]">
+                          Creator %
+                        </label>
+                        <input
+                          type="number"
+                          min={0}
+                          max={100}
+                          value={taxCreatorPct}
+                          onChange={(e) => setTaxCreatorPct(e.target.value)}
+                          className="mt-1 h-9 w-full rounded-xl border border-[#2A3E49] bg-[#131F24] px-2.5 font-mono-code text-[12.5px] font-bold text-white"
+                        />
+                      </div>
+                      <div>
+                        <label className="text-[10.5px] font-extrabold uppercase text-[#9EB3BF]">
+                          Burn %
+                        </label>
+                        <input
+                          type="number"
+                          min={0}
+                          max={100}
+                          value={taxBurnPct}
+                          onChange={(e) => setTaxBurnPct(e.target.value)}
+                          className="mt-1 h-9 w-full rounded-xl border border-[#2A3E49] bg-[#131F24] px-2.5 font-mono-code text-[12.5px] font-bold text-white"
+                        />
+                      </div>
+                      <div>
+                        <label className="text-[10.5px] font-extrabold uppercase text-[#9EB3BF]">
+                          Holders %
+                        </label>
+                        <input
+                          type="number"
+                          min={0}
+                          max={100}
+                          value={taxHoldersPct}
+                          onChange={(e) => setTaxHoldersPct(e.target.value)}
+                          className="mt-1 h-9 w-full rounded-xl border border-[#2A3E49] bg-[#131F24] px-2.5 font-mono-code text-[12.5px] font-bold text-white"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Icon & Links (max 200 chars each, icon max_icon_bytes) */}
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <div className="flex items-center justify-between text-[11px] font-extrabold uppercase tracking-wider text-[#9EB3BF]">
+                    <label>Icon URI (Optional)</label>
+                    <span className={iconBytes > maxIconBytes ? "text-[#FF4B4B]" : "text-[#6C8493]"}>
+                      {Math.ceil(iconBytes / 1024)}/{Math.round(maxIconBytes / 1024)} KB
+                    </span>
+                  </div>
+                  <input
+                    type="text"
                     value={iconUrl}
                     onChange={(e) => setIconUrl(e.target.value)}
-                    placeholder="https://..."
+                    placeholder="https://..., ipfs://..., or data:image/..."
                     className="mt-1 h-9 w-full rounded-xl border border-[#2A3E49] bg-[#0E171D] px-3 text-[12px] font-semibold text-white placeholder:text-[#526976] focus:border-[#FFC800] focus:outline-none"
                   />
                 </div>
                 <div>
-                  <label className="text-[11px] font-extrabold uppercase tracking-wider text-[#9EB3BF]">
-                    Website (Optional)
-                  </label>
+                  <div className="flex items-center justify-between text-[11px] font-extrabold uppercase tracking-wider text-[#9EB3BF]">
+                    <label>Website (Optional)</label>
+                    <span className="text-[#6C8493]">{website.length}/200</span>
+                  </div>
                   <input
                     type="url"
+                    maxLength={200}
                     value={website}
-                    onChange={(e) => setWebsite(e.target.value)}
+                    onChange={(e) => setWebsite(e.target.value.slice(0, 200))}
                     placeholder="https://..."
                     className="mt-1 h-9 w-full rounded-xl border border-[#2A3E49] bg-[#0E171D] px-3 text-[12px] font-semibold text-white placeholder:text-[#526976] focus:border-[#FFC800] focus:outline-none"
                   />
                 </div>
                 <div>
-                  <label className="text-[11px] font-extrabold uppercase tracking-wider text-[#9EB3BF]">
-                    X / Twitter (Optional)
-                  </label>
+                  <div className="flex items-center justify-between text-[11px] font-extrabold uppercase tracking-wider text-[#9EB3BF]">
+                    <label>X / Twitter (Optional)</label>
+                    <span className="text-[#6C8493]">{twitter.length}/200</span>
+                  </div>
                   <input
                     type="url"
+                    maxLength={200}
                     value={twitter}
-                    onChange={(e) => setTwitter(e.target.value)}
+                    onChange={(e) => setTwitter(e.target.value.slice(0, 200))}
                     placeholder="https://x.com/..."
+                    className="mt-1 h-9 w-full rounded-xl border border-[#2A3E49] bg-[#0E171D] px-3 text-[12px] font-semibold text-white placeholder:text-[#526976] focus:border-[#FFC800] focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <div className="flex items-center justify-between text-[11px] font-extrabold uppercase tracking-wider text-[#9EB3BF]">
+                    <label>Telegram (Optional)</label>
+                    <span className="text-[#6C8493]">{telegram.length}/200</span>
+                  </div>
+                  <input
+                    type="url"
+                    maxLength={200}
+                    value={telegram}
+                    onChange={(e) => setTelegram(e.target.value.slice(0, 200))}
+                    placeholder="https://t.me/..."
                     className="mt-1 h-9 w-full rounded-xl border border-[#2A3E49] bg-[#0E171D] px-3 text-[12px] font-semibold text-white placeholder:text-[#526976] focus:border-[#FFC800] focus:outline-none"
                   />
                 </div>
@@ -639,7 +1024,7 @@ export function LaunchView({
                     Live On-Chain Launch Cost (quote_launch)
                   </p>
                   <p className="text-[11px] font-semibold text-[#6C8493]">
-                    Includes NEP-141 token deploy, Rhea DCL pool, storage &amp; any first buy (excess refunded).
+                    Includes NEP-141 token deploy, Rhea DCL pool ({effectivePoolFee / 10000}%), storage &amp; any first buy (excess refunded).
                   </p>
                 </div>
                 <p className="font-display text-[20px] font-bold tabular-nums text-[#FFC800]">
@@ -651,16 +1036,16 @@ export function LaunchView({
                 </p>
               </div>
 
-              {error && (
+              {(validationError || error) && (
                 <div className="flex items-start gap-2 rounded-xl border border-[#FF4B4B]/40 bg-[#FF4B4B]/12 px-3.5 py-2.5 text-[12px] font-extrabold text-[#FF7B7B]">
                   <AlertCircle className="mt-0.5 size-4 shrink-0" />
-                  <span>{error}</span>
+                  <span>{error || validationError}</span>
                 </div>
               )}
 
               <button
                 type="submit"
-                disabled={busy || !quoteTotalYocto}
+                disabled={busy || !quoteTotalYocto || Boolean(validationError)}
                 className="btn-duo btn-duo-yellow h-12 w-full gap-2 text-[14.5px] disabled:opacity-45"
               >
                 {busy ? (

@@ -351,6 +351,30 @@ async function sendSignedFunctionCalls(
 
 // ---- nearlytrade.near Contract Calls -------------------------------------
 
+export interface NearlyConfig {
+  total_supply: string;
+  pool_fee: number;
+  init_point: number;
+  min_init_point: number;
+  max_init_point: number;
+  launch_fee: string;
+  creator_fee_share_bps: number;
+  max_icon_bytes: number;
+  max_dev_buy_bps: number;
+}
+
+export async function getNearlyConfig(): Promise<NearlyConfig> {
+  return viewFunction<NearlyConfig>(NEARLY_FACTORY, "get_config", {});
+}
+
+export async function getDevBuyCap(poolFee?: number): Promise<string> {
+  const args: Record<string, unknown> = {};
+  if (poolFee && poolFee < 10000) {
+    args.pool_fee = poolFee;
+  }
+  return viewFunction<string>(NEARLY_FACTORY, "get_dev_buy_cap", args);
+}
+
 export async function quoteNearlyLaunch(params: {
   iconBytes: number;
   devBuyYocto?: string | null;
@@ -409,33 +433,36 @@ export async function launchTokenOnNearly(
 }> {
   onProgress?.("Signing & broadcasting to nearlytrade.near...");
 
+  const effectivePoolFee = !formArgs.tax && formArgs.pool_fee && formArgs.pool_fee < 10000 ? formArgs.pool_fee : 10000;
+  const effectiveFeeMode = formArgs.fee_mode || "creator";
+
   const cleanArgs: Record<string, unknown> = {
-    name: formArgs.name.trim(),
+    name: formArgs.name.trim().slice(0, 32),
     symbol: formArgs.symbol.trim().toUpperCase(),
   };
-  if (formArgs.description?.trim()) cleanArgs.description = formArgs.description.trim();
+  if (formArgs.description?.trim()) cleanArgs.description = formArgs.description.trim().slice(0, 500);
   if (formArgs.icon?.trim()) cleanArgs.icon = formArgs.icon.trim();
   if (formArgs.links) {
     const links: Record<string, string | null> = {
-      website: formArgs.links.website?.trim() || null,
-      twitter: formArgs.links.twitter?.trim() || null,
-      telegram: formArgs.links.telegram?.trim() || null,
+      website: formArgs.links.website?.trim().slice(0, 200) || null,
+      twitter: formArgs.links.twitter?.trim().slice(0, 200) || null,
+      telegram: formArgs.links.telegram?.trim().slice(0, 200) || null,
     };
     if (links.website || links.twitter || links.telegram) {
       cleanArgs.links = links;
     }
   }
-  if (formArgs.dev_buy && formArgs.dev_buy !== "0") {
+  if (effectivePoolFee !== 100 && formArgs.dev_buy && formArgs.dev_buy !== "0") {
     cleanArgs.dev_buy = formArgs.dev_buy;
   }
-  if (formArgs.fee_to?.trim()) {
+  if (effectiveFeeMode === "creator" && formArgs.fee_to?.trim()) {
     cleanArgs.fee_to = formArgs.fee_to.trim().toLowerCase();
   }
-  if (formArgs.fee_mode && formArgs.fee_mode !== "creator") {
-    cleanArgs.fee_mode = formArgs.fee_mode;
+  if (effectiveFeeMode !== "creator") {
+    cleanArgs.fee_mode = effectiveFeeMode;
   }
-  if (formArgs.pool_fee && formArgs.pool_fee < 10000) {
-    cleanArgs.pool_fee = formArgs.pool_fee;
+  if (effectivePoolFee !== 10000) {
+    cleanArgs.pool_fee = effectivePoolFee;
   }
   if (formArgs.tax) {
     cleanArgs.tax = formArgs.tax;
