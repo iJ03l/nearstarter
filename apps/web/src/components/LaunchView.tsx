@@ -214,13 +214,13 @@ export function LaunchView({
   const [feeTo, setFeeTo] = useState("");
   const [devBuyNear, setDevBuyNear] = useState("");
 
-  // Optional Buy/Sell Tax (up to 4% each, split must total 100%)
+  // Optional Buy/Sell Tax (up to 4% each, defaults to 100% Creator)
   const [taxEnabled, setTaxEnabled] = useState(false);
   const [buyTaxPct, setBuyTaxPct] = useState("1");
   const [sellTaxPct, setSellTaxPct] = useState("1");
-  const [taxCreatorPct, setTaxCreatorPct] = useState("50");
-  const [taxBurnPct, setTaxBurnPct] = useState("25");
-  const [taxHoldersPct, setTaxHoldersPct] = useState("25");
+  const [taxCreatorPct, setTaxCreatorPct] = useState("100");
+  const [taxBurnPct, setTaxBurnPct] = useState("0");
+  const [taxHoldersPct, setTaxHoldersPct] = useState("0");
 
   // Live on-chain quote
   const [quoteTotalYocto, setQuoteTotalYocto] = useState("");
@@ -1007,115 +1007,23 @@ export function LaunchView({
                 )}
               </div>
 
-              {/* Creator Fee Mode & Fee Sharing (fee_mode + fee_to) */}
-              <div className="rounded-2xl border border-[#20323C] bg-[#0E171D] p-3.5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <label className="text-[11px] font-extrabold uppercase tracking-wider text-[#9EB3BF]">
-                    Creator Fee Mode &amp; Sharing (`fee_mode`)
-                  </label>
-                  <span className="text-[11px] font-bold text-[#6C8493]">
-                    {creatorSharePct}% creator side · 20% protocol · 10% referral · 10% NEARLY
-                  </span>
-                </div>
-                <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-3">
-                  {FEE_MODE_OPTIONS.map((opt) => {
-                    const active = feeMode === opt.value;
-                    return (
-                      <button
-                        key={opt.value}
-                        type="button"
-                        onClick={() => setFeeMode(opt.value)}
-                        className={`rounded-xl border-2 p-2.5 text-left transition ${
-                          active
-                            ? "border-[#58CC02] bg-[#58CC02]/15 text-white"
-                            : "border-[#2A3E49] bg-[#131F24] text-[#9EB3BF] hover:border-[#58CC02] hover:text-white"
-                        }`}
-                      >
-                        <p className="font-display text-[13.5px] font-bold">
-                          {opt.value === "holders" ? "Share with Holders" : opt.label}
-                        </p>
-                        <p className="mt-0.5 text-[10.5px] font-semibold leading-snug opacity-85">
-                          {opt.desc}
-                        </p>
-                      </button>
-                    );
-                  })}
-                </div>
-                <p className="mt-2 text-[11px] font-semibold text-[#7A919E]">
-                  Share fees on-chain via <strong className="text-white">Share with Holders</strong>, route to a team multisig/DAO in{" "}
-                  <code className="text-[#9EB3BF]">fee_to</code>, or split tax below. For off-chain USD{" "}
-                  <strong className="text-white">𝕏 Payout</strong> splits to any `@handle`, launch on{" "}
-                  <a
-                    href="https://nearly.trade/launch"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="text-[#1CB0F6] hover:underline"
-                  >
-                    nearly.trade/launch
-                  </a>{" "}
-                  and link the token here.
-                </p>
-              </div>
-
-              {/* First Buy (dev_buy) + Fee Recipient (creator mode only) */}
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <div>
-                  <div className="flex items-center justify-between text-[11px] font-extrabold uppercase tracking-wider text-[#9EB3BF]">
-                    <label>First Buy (Optional NEAR)</label>
-                    <span className="text-[#6C8493]">
-                      {effectivePoolFee === 100
-                        ? "Disabled at 0.01%"
-                        : devBuyCapYocto
-                          ? `Max ${formatYoctoToNear(devBuyCapYocto, 2)} Ⓝ`
-                          : `Max ${(config?.max_dev_buy_bps ?? 400) / 100}% supply`}
-                    </span>
-                  </div>
-                  <input
-                    type="text"
-                    inputMode="decimal"
-                    disabled={effectivePoolFee === 100}
-                    value={effectivePoolFee === 100 ? "" : devBuyNear}
-                    onChange={(e) => setDevBuyNear(e.target.value)}
-                    placeholder={effectivePoolFee === 100 ? "Unavailable at 0.01% fee" : "0"}
-                    className="mt-1 h-10 w-full rounded-xl border-2 border-[#2A3E49] bg-[#0E171D] px-3 font-mono-code text-[13px] font-bold text-white focus:border-[#FFC800] focus:outline-none disabled:opacity-45"
-                  />
-                </div>
-                <div>
-                  <label className="text-[11px] font-extrabold uppercase tracking-wider text-[#9EB3BF]">
-                    Fee Recipient / Team DAO (`fee_to`, Optional)
-                  </label>
-                  <input
-                    type="text"
-                    disabled={feeMode !== "creator"}
-                    value={feeMode === "creator" ? feeTo : ""}
-                    onChange={(e) => setFeeTo(e.target.value)}
-                    placeholder={
-                      feeMode === "creator"
-                        ? "e.g. team.sputnik-dao.near (default: you)"
-                        : `Not used in ${feeMode} mode`
-                    }
-                    className="mt-1 h-10 w-full rounded-xl border-2 border-[#2A3E49] bg-[#0E171D] px-3 text-[12px] font-semibold text-white placeholder:text-[#526976] focus:border-[#FFC800] focus:outline-none disabled:opacity-45"
-                  />
-                </div>
-              </div>
-
-              {/* Custom Creator Fee / Tax Rate (0%, 1%, 2%, 3%, 4%) & Multi-Recipient Split */}
-              <div className="rounded-2xl border border-[#20323C] bg-[#0E171D] p-3.5 space-y-3">
+              {/* Buy / Sell Fee Tax & Fee Wallet (100% to your wallet by default) */}
+              <div className="space-y-3.5 rounded-2xl border border-[#20323C] bg-[#0E171D] p-3.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#9EB3BF]">
-                      Custom Trade Fee &amp; Split (`tax`)
+                      Buy &amp; Sell Fee Tax (0%–4% per side)
                     </p>
                     <p className="text-[11px] font-semibold text-[#6C8493]">
-                      Pick 1%, 2%, 3%, or 4% — take 100% yourself or split across 2 or all 3 buckets (requires 1% pool fee).
+                      Pick your trade tax and the NEAR wallet that receives fees — you keep 100% by default.
                     </p>
                   </div>
                   <span className="rounded-full border border-[#2A3E49] bg-[#131F24] px-2.5 py-0.5 text-[10.5px] font-extrabold text-[#FFC800]">
-                    {taxEnabled ? `${buyTaxPct || "0"}% buy · ${sellTaxPct || "0"}% sell` : "Off (0%)"}
+                    {taxEnabled ? `${buyTaxPct || "0"}% buy · ${sellTaxPct || "0"}% sell` : "0% (Pool fee only)"}
                   </span>
                 </div>
 
-                {/* 1-Click Rate Picker: Off / 1% / 2% / 3% / 4% */}
+                {/* 1-Click Rate Picker: 0% / 1% / 2% / 3% / 4% */}
                 <div className="grid grid-cols-5 gap-1.5">
                   {[0, 1, 2, 3, 4].map((pct) => {
                     const active =
@@ -1139,152 +1047,197 @@ export function LaunchView({
                   })}
                 </div>
 
+                {/* Custom Buy % & Sell % inputs */}
                 {taxEnabled && (
-                  <div className="space-y-3 border-t border-[#20323C] pt-3">
-                    {/* Toggle 1 (100%), 2 (50/50), or All 3 (34/33/33) */}
+                  <div className="grid grid-cols-2 gap-2.5">
                     <div>
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="text-[10.5px] font-extrabold uppercase tracking-wider text-[#9EB3BF]">
-                          Who gets this fee? (Click to take 100% or split with 2 / all 3)
-                        </span>
-                        <div className="flex items-center gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => applyTaxSplit(100, 0, 0)}
-                            className="rounded-md border border-[#2A3E49] bg-[#131F24] px-2 py-0.5 text-[10px] font-extrabold text-[#FFC800] hover:border-[#FFC800]"
-                          >
-                            100% Creator
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => applyTaxSplit(34, 33, 33)}
-                            className="rounded-md border border-[#2A3E49] bg-[#131F24] px-2 py-0.5 text-[10px] font-extrabold text-[#58CC02] hover:border-[#58CC02]"
-                          >
-                            Split All 3
-                          </button>
-                        </div>
-                      </div>
-
-                      <div className="mt-2 grid grid-cols-3 gap-2">
-                        {(
-                          [
-                            { key: "creator", label: "Creator", pct: Number(taxCreatorPct) || 0, color: "border-[#FFC800] bg-[#FFC800]/15 text-[#FFC800]" },
-                            { key: "burn", label: "Burn", pct: Number(taxBurnPct) || 0, color: "border-[#FF4B4B] bg-[#FF4B4B]/15 text-[#FF7B7B]" },
-                            { key: "holders", label: "Holders", pct: Number(taxHoldersPct) || 0, color: "border-[#58CC02] bg-[#58CC02]/15 text-[#89E219]" },
-                          ] as const
-                        ).map((item) => {
-                          const isOn = item.pct > 0;
-                          return (
-                            <button
-                              key={item.key}
-                              type="button"
-                              onClick={() => toggleTaxRecipient(item.key)}
-                              className={`flex items-center justify-between rounded-xl border-2 px-3 py-2 text-left transition ${
-                                isOn
-                                  ? item.color
-                                  : "border-[#2A3E49] bg-[#131F24] text-[#6C8493] hover:text-white"
-                              }`}
-                            >
-                              <span className="font-display text-[12.5px] font-bold">{item.label}</span>
-                              <span className="font-mono-code text-[12px] font-black">{item.pct}%</span>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-
-                    {/* Visual Split Bar */}
-                    <div className="flex h-2.5 w-full overflow-hidden rounded-full bg-[#131F24]">
-                      <div
-                        className="h-full bg-[#FFC800] transition-all"
-                        style={{ width: `${Math.max(0, Math.min(100, Number(taxCreatorPct) || 0))}%` }}
-                      />
-                      <div
-                        className="h-full bg-[#FF4B4B] transition-all"
-                        style={{ width: `${Math.max(0, Math.min(100, Number(taxBurnPct) || 0))}%` }}
-                      />
-                      <div
-                        className="h-full bg-[#58CC02] transition-all"
-                        style={{ width: `${Math.max(0, Math.min(100, Number(taxHoldersPct) || 0))}%` }}
+                      <label className="text-[10.5px] font-extrabold uppercase text-[#9EB3BF]">
+                        Buy Tax % (0–4)
+                      </label>
+                      <input
+                        type="number"
+                        min={0}
+                        max={4}
+                        step={0.1}
+                        value={buyTaxPct}
+                        onChange={(e) => setBuyTaxPct(e.target.value)}
+                        className="mt-1 h-9 w-full rounded-xl border border-[#2A3E49] bg-[#131F24] px-3 font-mono-code text-[12.5px] font-bold text-white focus:border-[#FFC800] focus:outline-none"
                       />
                     </div>
-
-                    {/* Auto-balancing fine-tune % inputs */}
-                    <div className="grid grid-cols-3 gap-2">
-                      <div>
-                        <label className="text-[10.5px] font-extrabold uppercase text-[#FFC800]">
-                          Creator %
-                        </label>
-                        <input
-                          type="number"
-                          min={0}
-                          max={100}
-                          value={taxCreatorPct}
-                          onChange={(e) => updateTaxBucketAutoBalance("creator", e.target.value)}
-                          className="mt-1 h-9 w-full rounded-xl border border-[#2A3E49] bg-[#131F24] px-2.5 font-mono-code text-[12.5px] font-bold text-white"
-                        />
-                      </div>
-                      <div>
-                        <label className="text-[10.5px] font-extrabold uppercase text-[#FF7B7B]">
-                          Burn %
-                        </label>
-                        <input
-                          type="number"
-                          min={0}
-                          max={100}
-                          value={taxBurnPct}
-                          onChange={(e) => updateTaxBucketAutoBalance("burn", e.target.value)}
-                          className="mt-1 h-9 w-full rounded-xl border border-[#2A3E49] bg-[#131F24] px-2.5 font-mono-code text-[12.5px] font-bold text-white"
-                        />
-                      </div>
-                      <div>
-                        <label className="text-[10.5px] font-extrabold uppercase text-[#89E219]">
-                          Holders %
-                        </label>
-                        <input
-                          type="number"
-                          min={0}
-                          max={100}
-                          value={taxHoldersPct}
-                          onChange={(e) => updateTaxBucketAutoBalance("holders", e.target.value)}
-                          className="mt-1 h-9 w-full rounded-xl border border-[#2A3E49] bg-[#131F24] px-2.5 font-mono-code text-[12.5px] font-bold text-white"
-                        />
-                      </div>
-                    </div>
-
-                    {/* Optional Asymmetric Buy / Sell Fine-Tuning */}
-                    <div className="grid grid-cols-2 gap-2.5 border-t border-[#20323C] pt-2.5">
-                      <div>
-                        <label className="text-[10.5px] font-extrabold uppercase text-[#9EB3BF]">
-                          Buy Fee % (0–4)
-                        </label>
-                        <input
-                          type="number"
-                          min={0}
-                          max={4}
-                          step={0.1}
-                          value={buyTaxPct}
-                          onChange={(e) => setBuyTaxPct(e.target.value)}
-                          className="mt-1 h-9 w-full rounded-xl border border-[#2A3E49] bg-[#131F24] px-3 font-mono-code text-[12.5px] font-bold text-white"
-                        />
-                      </div>
-                      <div>
-                        <label className="text-[10.5px] font-extrabold uppercase text-[#9EB3BF]">
-                          Sell Fee % (0–4)
-                        </label>
-                        <input
-                          type="number"
-                          min={0}
-                          max={4}
-                          step={0.1}
-                          value={sellTaxPct}
-                          onChange={(e) => setSellTaxPct(e.target.value)}
-                          className="mt-1 h-9 w-full rounded-xl border border-[#2A3E49] bg-[#131F24] px-3 font-mono-code text-[12.5px] font-bold text-white"
-                        />
-                      </div>
+                    <div>
+                      <label className="text-[10.5px] font-extrabold uppercase text-[#9EB3BF]">
+                        Sell Tax % (0–4)
+                      </label>
+                      <input
+                        type="number"
+                        min={0}
+                        max={4}
+                        step={0.1}
+                        value={sellTaxPct}
+                        onChange={(e) => setSellTaxPct(e.target.value)}
+                        className="mt-1 h-9 w-full rounded-xl border border-[#2A3E49] bg-[#131F24] px-3 font-mono-code text-[12.5px] font-bold text-white focus:border-[#FFC800] focus:outline-none"
+                      />
                     </div>
                   </div>
                 )}
+
+                {/* Wallet to Send Fees To */}
+                <div>
+                  <div className="flex items-center justify-between text-[11px] font-extrabold uppercase tracking-wider text-[#9EB3BF]">
+                    <label>Wallet to Receive Fees (`fee_to`)</label>
+                    <span className="text-[10.5px] font-semibold normal-case text-[#6C8493]">
+                      Leave blank to receive in your signing wallet
+                    </span>
+                  </div>
+                  <input
+                    type="text"
+                    value={feeTo}
+                    onChange={(e) => setFeeTo(e.target.value)}
+                    placeholder={
+                      accountId
+                        ? `Default: ${formatShortHexAccount(accountId)} (or enter .near wallet)`
+                        : "e.g. yourname.near or team.sputnik-dao.near"
+                    }
+                    className="mt-1 h-10 w-full rounded-xl border-2 border-[#2A3E49] bg-[#131F24] px-3 font-mono-code text-[12.5px] font-bold text-white placeholder:text-[#526976] focus:border-[#FFC800] focus:outline-none"
+                  />
+                </div>
+
+                {/* Optional Split (only when tax > 0; 100% Creator by default) */}
+                {taxEnabled && (
+                  <div className="space-y-2.5 border-t border-[#20323C] pt-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-[10.5px] font-extrabold uppercase tracking-wider text-[#9EB3BF]">
+                        Tax Split (Keep 100% or share with Burn / Holders)
+                      </span>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => applyTaxSplit(100, 0, 0)}
+                          className="rounded-md border border-[#2A3E49] bg-[#131F24] px-2 py-0.5 text-[10px] font-extrabold text-[#FFC800] hover:border-[#FFC800]"
+                        >
+                          Keep 100%
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => applyTaxSplit(34, 33, 33)}
+                          className="rounded-md border border-[#2A3E49] bg-[#131F24] px-2 py-0.5 text-[10px] font-extrabold text-[#58CC02] hover:border-[#58CC02]"
+                        >
+                          Split All 3
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-3 gap-2">
+                      {(
+                        [
+                          { key: "creator", label: "Your Wallet", pct: Number(taxCreatorPct) || 0, color: "border-[#FFC800] bg-[#FFC800]/15 text-[#FFC800]" },
+                          { key: "burn", label: "Burn", pct: Number(taxBurnPct) || 0, color: "border-[#FF4B4B] bg-[#FF4B4B]/15 text-[#FF7B7B]" },
+                          { key: "holders", label: "Holders", pct: Number(taxHoldersPct) || 0, color: "border-[#58CC02] bg-[#58CC02]/15 text-[#89E219]" },
+                        ] as const
+                      ).map((item) => {
+                        const isOn = item.pct > 0;
+                        return (
+                          <button
+                            key={item.key}
+                            type="button"
+                            onClick={() => toggleTaxRecipient(item.key)}
+                            className={`flex items-center justify-between rounded-xl border-2 px-3 py-2 text-left transition ${
+                              isOn
+                                ? item.color
+                                : "border-[#2A3E49] bg-[#131F24] text-[#6C8493] hover:text-white"
+                            }`}
+                          >
+                            <span className="font-display text-[12px] font-bold">{item.label}</span>
+                            <span className="font-mono-code text-[12px] font-black">{item.pct}%</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {(Number(taxBurnPct) > 0 || Number(taxHoldersPct) > 0) && (
+                      <>
+                        <div className="flex h-2 w-full overflow-hidden rounded-full bg-[#131F24]">
+                          <div
+                            className="h-full bg-[#FFC800] transition-all"
+                            style={{ width: `${Math.max(0, Math.min(100, Number(taxCreatorPct) || 0))}%` }}
+                          />
+                          <div
+                            className="h-full bg-[#FF4B4B] transition-all"
+                            style={{ width: `${Math.max(0, Math.min(100, Number(taxBurnPct) || 0))}%` }}
+                          />
+                          <div
+                            className="h-full bg-[#58CC02] transition-all"
+                            style={{ width: `${Math.max(0, Math.min(100, Number(taxHoldersPct) || 0))}%` }}
+                          />
+                        </div>
+                        <div className="grid grid-cols-3 gap-2">
+                          <div>
+                            <label className="text-[10px] font-extrabold uppercase text-[#FFC800]">
+                              Wallet %
+                            </label>
+                            <input
+                              type="number"
+                              min={0}
+                              max={100}
+                              value={taxCreatorPct}
+                              onChange={(e) => updateTaxBucketAutoBalance("creator", e.target.value)}
+                              className="mt-1 h-8 w-full rounded-lg border border-[#2A3E49] bg-[#131F24] px-2 font-mono-code text-[12px] font-bold text-white"
+                            />
+                          </div>
+                          <div>
+                            <label className="text-[10px] font-extrabold uppercase text-[#FF7B7B]">
+                              Burn %
+                            </label>
+                            <input
+                              type="number"
+                              min={0}
+                              max={100}
+                              value={taxBurnPct}
+                              onChange={(e) => updateTaxBucketAutoBalance("burn", e.target.value)}
+                              className="mt-1 h-8 w-full rounded-lg border border-[#2A3E49] bg-[#131F24] px-2 font-mono-code text-[12px] font-bold text-white"
+                            />
+                          </div>
+                          <div>
+                            <label className="text-[10px] font-extrabold uppercase text-[#89E219]">
+                              Holders %
+                            </label>
+                            <input
+                              type="number"
+                              min={0}
+                              max={100}
+                              value={taxHoldersPct}
+                              onChange={(e) => updateTaxBucketAutoBalance("holders", e.target.value)}
+                              className="mt-1 h-8 w-full rounded-lg border border-[#2A3E49] bg-[#131F24] px-2 font-mono-code text-[12px] font-bold text-white"
+                            />
+                          </div>
+                        </div>
+                      </>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {/* First Buy (dev_buy) */}
+              <div>
+                <div className="flex items-center justify-between text-[11px] font-extrabold uppercase tracking-wider text-[#9EB3BF]">
+                  <label>First Buy (Optional NEAR)</label>
+                  <span className="text-[#6C8493]">
+                    {effectivePoolFee === 100
+                      ? "Disabled at 0.01%"
+                      : devBuyCapYocto
+                        ? `Max ${formatYoctoToNear(devBuyCapYocto, 2)} Ⓝ`
+                        : `Max ${(config?.max_dev_buy_bps ?? 400) / 100}% supply`}
+                  </span>
+                </div>
+                <input
+                  type="text"
+                  inputMode="decimal"
+                  disabled={effectivePoolFee === 100}
+                  value={effectivePoolFee === 100 ? "" : devBuyNear}
+                  onChange={(e) => setDevBuyNear(e.target.value)}
+                  placeholder={effectivePoolFee === 100 ? "Unavailable at 0.01% fee" : "0"}
+                  className="mt-1 h-10 w-full rounded-xl border-2 border-[#2A3E49] bg-[#0E171D] px-3 font-mono-code text-[13px] font-bold text-white focus:border-[#FFC800] focus:outline-none disabled:opacity-45"
+                />
               </div>
 
               {/* Token Image Upload (client-side WebP compression to <= max_icon_bytes) */}
