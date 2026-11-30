@@ -295,7 +295,11 @@ function CommentItem({
           )}
           {comment.userVerdict === "incorrect" && (
             <span className="rounded-md bg-[#FF4B4B]/20 px-1.5 py-0.5 text-[9.5px] font-black uppercase tracking-wider text-[#FF8080]">
-              ✗ Disputed AI
+              {comment.userVerdictDirection === "higher"
+                ? "✗ Too Low ↑"
+                : comment.userVerdictDirection === "lower"
+                  ? "✗ Too High ↓"
+                  : "✗ Disputed AI"}
             </span>
           )}
           <span className="text-[11px] font-bold text-[#6F8795]">

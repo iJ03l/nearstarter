@@ -93,6 +93,7 @@ func Rank(candidates []store.Project, signals *store.UserSignalSummary, opts Ran
 
 		if v, ok := signals.VotedProjectIDs[p.ID]; ok {
 			p.UserVerdict = v
+			p.UserVerdictDirection = signals.VotedDirections[p.ID]
 		}
 		if opts.PinProjectID != "" && (p.ID == opts.PinProjectID || p.Slug == opts.PinProjectID) {
 			cp := p

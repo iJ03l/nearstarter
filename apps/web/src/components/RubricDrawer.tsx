@@ -23,7 +23,7 @@ interface RubricDrawerProps {
   trackBySlug?: Map<string, TrackMeta>;
   onSelectTrack?: (slug: string) => void;
   onClose: () => void;
-  onVote: (verdict: "correct" | "incorrect") => void;
+  onVote: (verdict: "correct" | "incorrect", direction?: "higher" | "lower") => void;
 }
 
 export function RubricDrawer({
@@ -336,10 +336,19 @@ export function RubricDrawer({
 
         {/* Footer Human Check CTA */}
         <div className="shrink-0 border-t-2 border-[#20323C] bg-[#0E171D] p-3.5 pb-[max(0.85rem,env(safe-area-inset-bottom))]">
-          <p className="mb-2 flex items-center justify-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-[#9EB3BF]">
-            <ShieldCheck className="size-3.5 text-[#58CC02]" />
-            Was the AI right about {project.name}?
-          </p>
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+            <p className="flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-[#9EB3BF]">
+              <ShieldCheck className="size-3.5 text-[#58CC02]" />
+              Was the AI right about {project.name}?
+            </p>
+            {((project.humanTooLowCount ?? 0) > 0 || (project.humanTooHighCount ?? 0) > 0) && (
+              <span className="text-[10.5px] font-extrabold text-[#9EB3BF]">
+                <span className="text-[#7AD9FF]">{project.humanTooLowCount ?? 0}↑ Higher</span>
+                {" · "}
+                <span className="text-[#FF8080]">{project.humanTooHighCount ?? 0}↓ Lower</span>
+              </span>
+            )}
+          </div>
           <div className="grid grid-cols-2 gap-2.5">
             <button
               type="button"
@@ -354,7 +363,14 @@ export function RubricDrawer({
             </button>
             <button
               type="button"
-              onClick={() => onVote("incorrect")}
+              onClick={() =>
+                onVote(
+                  "incorrect",
+                  project.userVerdictDirection === "higher" || project.userVerdictDirection === "lower"
+                    ? project.userVerdictDirection
+                    : undefined,
+                )
+              }
               className={`btn-duo h-11 text-[13px] uppercase ${
                 project.userVerdict === "incorrect"
                   ? "btn-duo-red"
@@ -364,6 +380,32 @@ export function RubricDrawer({
               ✗ AI Wrong
             </button>
           </div>
+          {project.userVerdict === "incorrect" && (
+            <div className="mt-2 grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => onVote("incorrect", "higher")}
+                className={`h-9 rounded-xl border-2 px-2.5 text-[11.5px] font-black transition ${
+                  project.userVerdictDirection === "higher"
+                    ? "border-[#1CB0F6] bg-[#1CB0F6]/20 text-[#7AD9FF]"
+                    : "border-[#2A3E49] bg-[#131F24] text-[#9EB3BF] hover:border-[#1CB0F6] hover:text-white"
+                }`}
+              >
+                ↑ Underrated (Higher)
+              </button>
+              <button
+                type="button"
+                onClick={() => onVote("incorrect", "lower")}
+                className={`h-9 rounded-xl border-2 px-2.5 text-[11.5px] font-black transition ${
+                  project.userVerdictDirection === "lower"
+                    ? "border-[#FF4B4B] bg-[#FF4B4B]/20 text-[#FF8080]"
+                    : "border-[#2A3E49] bg-[#131F24] text-[#9EB3BF] hover:border-[#FF4B4B] hover:text-white"
+                }`}
+              >
+                ↓ Overrated (Lower)
+              </button>
+            </div>
+          )}
         </div>
       </section>
     </div>

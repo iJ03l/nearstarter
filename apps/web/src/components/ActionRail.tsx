@@ -1,14 +1,14 @@
 "use client";
 
-import React from "react";
-import { Check, X, MessageCircle, Share2 } from "lucide-react";
+import React, { useEffect, useRef, useState } from "react";
+import { Check, X, MessageCircle, Share2, ArrowUp, ArrowDown } from "lucide-react";
 import type { Project, TrackMeta } from "@/lib/types";
 import { formatCompact, initialsOf, scoreColor } from "@/lib/format";
 
 interface ActionRailProps {
   project: Project;
   track: TrackMeta;
-  onVote: (verdict: "correct" | "incorrect") => void;
+  onVote: (verdict: "correct" | "incorrect", direction?: "higher" | "lower") => void;
   onOpenComments: () => void;
   onOpenRubric: () => void;
   onShare: () => void;
@@ -31,7 +31,25 @@ export function ActionRail({
 }: ActionRailProps) {
   const isCorrect = project.userVerdict === "correct";
   const isWrong = project.userVerdict === "incorrect";
+  const dir = project.userVerdictDirection || "";
   const aiScore = project.aiJudgement?.overallScore ?? project.aiScore ?? null;
+  const [showDirPicker, setShowDirPicker] = useState(false);
+  const wrongWrapRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    setShowDirPicker(false);
+  }, [project.id]);
+
+  useEffect(() => {
+    if (!showDirPicker) return;
+    const onDown = (e: PointerEvent) => {
+      if (wrongWrapRef.current && !wrongWrapRef.current.contains(e.target as Node)) {
+        setShowDirPicker(false);
+      }
+    };
+    window.addEventListener("pointerdown", onDown);
+    return () => window.removeEventListener("pointerdown", onDown);
+  }, [showDirPicker]);
   const ringColor = aiScore !== null ? scoreColor(aiScore) : "#1CB0F6";
 
   const btnSize = mobile ? "size-10" : "size-12";
@@ -76,7 +94,7 @@ export function ActionRail({
         <button
           type="button"
           disabled={voting}
-          onClick={() => onVote("correct")}
+          onClick={() => { setShowDirPicker(false); onVote("correct"); }}
           aria-pressed={isCorrect}
           aria-label="Rate AI Judge Right"
           className={`${btnSize} flex items-center justify-center rounded-full border-2 border-b-4 backdrop-blur-md transition-all active:translate-y-[2px] active:border-b-2 ${
@@ -96,21 +114,39 @@ export function ActionRail({
         </span>
       </div>
 
-      {/* 3. Human Rating: AI Judge is WRONG (Duolingo Cardinal Red) */}
-      <div className="flex flex-col items-center gap-0.5">
+      {/* 3. Human Rating: AI Judge is WRONG + Directional Signal (Underrated ↑ vs Overrated ↓) */}
+      <div ref={wrongWrapRef} className="relative flex flex-col items-center gap-0.5">
         <button
           type="button"
           disabled={voting}
-          onClick={() => onVote("incorrect")}
+          onClick={() => {
+            if (isWrong && showDirPicker) {
+              setShowDirPicker(false);
+              return;
+            }
+            onVote("incorrect", dir === "higher" || dir === "lower" ? dir : undefined);
+            setShowDirPicker(true);
+          }}
           aria-pressed={isWrong}
+          aria-expanded={showDirPicker}
           aria-label="Rate AI Judge Wrong"
-          className={`${btnSize} flex items-center justify-center rounded-full border-2 border-b-4 backdrop-blur-md transition-all active:translate-y-[2px] active:border-b-2 ${
+          className={`${btnSize} relative flex items-center justify-center rounded-full border-2 border-b-4 backdrop-blur-md transition-all active:translate-y-[2px] active:border-b-2 ${
             isWrong
               ? "scale-105 border-[#EA2B2B] bg-[#FF4B4B] text-white shadow-[0_0_18px_rgba(255,75,75,0.55)]"
               : "border-white/20 bg-black/55 text-white hover:border-[#FF4B4B] hover:text-[#FF4B4B]"
           }`}
         >
           <X className={iconSize} strokeWidth={3.2} />
+          {isWrong && dir && (
+            <span
+              className={`absolute -right-1 -top-1 flex size-4 items-center justify-center rounded-full border border-[#0E171D] text-[9px] font-black shadow ${
+                dir === "higher" ? "bg-[#1CB0F6] text-[#062130]" : "bg-[#FFC800] text-[#291E00]"
+              }`}
+              title={dir === "higher" ? "You said: Deserves Higher" : "You said: Deserves Lower"}
+            >
+              {dir === "higher" ? "↑" : "↓"}
+            </span>
+          )}
         </button>
         <span
           className={`text-[11px] font-extrabold tabular-nums drop-shadow-[0_1px_3px_rgba(0,0,0,0.9)] ${
@@ -119,6 +155,58 @@ export function ActionRail({
         >
           {formatCompact(project.humanIncorrectCount)}
         </span>
+
+        {showDirPicker && (
+          <div
+            role="dialog"
+            aria-label="Which way was the AI wrong?"
+            className="absolute right-full top-1/2 z-40 mr-2.5 w-[196px] -translate-y-1/2 rounded-2xl border-2 border-[#2A3E49] bg-[#131F24]/95 p-2.5 shadow-2xl backdrop-blur-md sm:w-[212px]"
+          >
+            <p className="mb-2 text-center text-[10.5px] font-extrabold uppercase tracking-wider text-[#9EB3BF]">
+              {aiScore !== null ? `AI scored ${Math.round(aiScore)} — which way?` : "Which way was AI wrong?"}
+            </p>
+            <div className="flex flex-col gap-1.5">
+              <button
+                type="button"
+                disabled={voting}
+                onClick={() => {
+                  onVote("incorrect", "higher");
+                  setShowDirPicker(false);
+                }}
+                className={`flex items-center justify-between rounded-xl border-2 px-2.5 py-2 text-left transition ${
+                  dir === "higher"
+                    ? "border-[#1CB0F6] bg-[#1CB0F6]/20 text-white"
+                    : "border-[#2A3E49] bg-[#0E171D] text-[#DCE8EE] hover:border-[#1CB0F6]"
+                }`}
+              >
+                <div>
+                  <p className="text-[12px] font-black text-[#7AD9FF]">Underrated</p>
+                  <p className="text-[10px] font-semibold text-[#9EB3BF]">Deserves higher score</p>
+                </div>
+                <ArrowUp className="size-4 shrink-0 text-[#1CB0F6]" strokeWidth={3} />
+              </button>
+              <button
+                type="button"
+                disabled={voting}
+                onClick={() => {
+                  onVote("incorrect", "lower");
+                  setShowDirPicker(false);
+                }}
+                className={`flex items-center justify-between rounded-xl border-2 px-2.5 py-2 text-left transition ${
+                  dir === "lower"
+                    ? "border-[#FF4B4B] bg-[#FF4B4B]/20 text-white"
+                    : "border-[#2A3E49] bg-[#0E171D] text-[#DCE8EE] hover:border-[#FF4B4B]"
+                }`}
+              >
+                <div>
+                  <p className="text-[12px] font-black text-[#FF8080]">Overrated</p>
+                  <p className="text-[10px] font-semibold text-[#9EB3BF]">Deserves lower score</p>
+                </div>
+                <ArrowDown className="size-4 shrink-0 text-[#FF4B4B]" strokeWidth={3} />
+              </button>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* 4. TikTok Comments */}
