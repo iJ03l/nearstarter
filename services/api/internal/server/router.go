@@ -77,6 +77,7 @@ func (a *API) registerRoutes() {
 	a.mux.HandleFunc("GET /api/projects/{slug}/media", a.handleGetProjectMedia)
 	a.mux.HandleFunc("POST /api/projects/{slug}/claim", a.handleClaimProject)
 	a.mux.HandleFunc("POST /api/projects/{slug}/videos", a.handleClaimProject)
+	a.mux.HandleFunc("POST /api/projects/{slug}/token", a.handleAttachProjectToken)
 	a.mux.HandleFunc("GET /api/media/stream", a.media.HandleStreamProxy)
 	a.mux.HandleFunc("HEAD /api/media/stream", a.media.HandleStreamProxy)
 	a.mux.HandleFunc("POST /api/projects/{slug}/verdict", a.handleVerdict)
@@ -415,9 +416,10 @@ func (a *API) handleVerdict(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var req struct {
-		Verdict string `json:"verdict"` // "correct" | "incorrect"
-		Reason  string `json:"reason"`
-		Handle  string `json:"handle"`
+		Verdict   string `json:"verdict"`   // "correct" | "incorrect"
+		Direction string `json:"direction"` // "" | "higher" | "lower"
+		Reason    string `json:"reason"`
+		Handle    string `json:"handle"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8192)).Decode(&req); err != nil {
 		writeErr(w, http.StatusBadRequest, "invalid json body")
@@ -427,16 +429,25 @@ func (a *API) handleVerdict(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "verdict must be 'correct' or 'incorrect'")
 		return
 	}
+	dir := strings.TrimSpace(strings.ToLower(req.Direction))
+	if dir != "" && dir != "higher" && dir != "lower" {
+		writeErr(w, http.StatusBadRequest, "direction must be '', 'higher', or 'lower'")
+		return
+	}
+	if req.Verdict == "correct" {
+		dir = ""
+	}
 	handle := req.Handle
 	if handle == "" {
 		handle = getUserHandle(r)
 	}
 
-	correctCount, incorrectCount, xpDelta, err := a.store.UpsertHumanVerdict(ctx, store.HumanVerdict{
+	correctCount, incorrectCount, tooLowCount, tooHighCount, xpDelta, err := a.store.UpsertHumanVerdict(ctx, store.HumanVerdict{
 		ProjectID:  p.ID,
 		UserID:     userID,
 		UserHandle: handle,
 		Verdict:    req.Verdict,
+		Direction:  dir,
 		Reason:     strings.TrimSpace(req.Reason),
 	})
 	if err != nil {
@@ -457,13 +468,16 @@ func (a *API) handleVerdict(w http.ResponseWriter, r *http.Request) {
 
 	profile, _ := a.store.GetOrCreateUserProfile(ctx, userID, handle)
 	writeJSON(w, http.StatusOK, map[string]any{
-		"projectId":           p.ID,
-		"slug":                p.Slug,
-		"userVerdict":         req.Verdict,
-		"humanCorrectCount":   correctCount,
-		"humanIncorrectCount": incorrectCount,
-		"xpDelta":             xpDelta,
-		"profile":             profile,
+		"projectId":            p.ID,
+		"slug":                 p.Slug,
+		"userVerdict":          req.Verdict,
+		"userVerdictDirection": dir,
+		"humanCorrectCount":    correctCount,
+		"humanIncorrectCount":  incorrectCount,
+		"humanTooLowCount":     tooLowCount,
+		"humanTooHighCount":    tooHighCount,
+		"xpDelta":              xpDelta,
+		"profile":              profile,
 	})
 }
 

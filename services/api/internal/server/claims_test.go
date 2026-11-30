@@ -233,4 +233,29 @@ func TestXVerifyClaimVideoAndNewNearProjectWorkflow(t *testing.T) {
 	if len(profResp.OwnedProjects) != 1 || profResp.OwnedProjects[0].Name != "NearFlow" {
 		t.Fatalf("expected 1 owned project NearFlow, got %+v", profResp.OwnedProjects)
 	}
+
+	// 11. Builder A attaches a launched nearly.trade token to sphinx-privacy (non-owner Builder B rejected with 403)
+	tokBody := []byte(`{"tokenAccount":"sphinx.nearlytrade.near","tokenSymbol":"SPHINX","tokenPoolId":"sphinx.nearlytrade.near|wrap.near|10000","tokenLaunchId":42}`)
+	tokBadReq := httptest.NewRequest(http.MethodPost, "/api/projects/sphinx-privacy/token", bytes.NewReader(tokBody))
+	signTestNearReq(t, tokBadReq, pubB, privB, "token")
+	tokBadRec := httptest.NewRecorder()
+	api.ServeHTTP(tokBadRec, tokBadReq)
+	if tokBadRec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for non-owner token attach, got %d: %s", tokBadRec.Code, tokBadRec.Body.String())
+	}
+
+	tokOkReq := httptest.NewRequest(http.MethodPost, "/api/projects/sphinx-privacy/token", bytes.NewReader(tokBody))
+	signTestNearReq(t, tokOkReq, pubA, privA, "token")
+	tokOkRec := httptest.NewRecorder()
+	api.ServeHTTP(tokOkRec, tokOkReq)
+	if tokOkRec.Code != http.StatusOK {
+		t.Fatalf("owner token attach failed %d: %s", tokOkRec.Code, tokOkRec.Body.String())
+	}
+	var tokResp struct {
+		Project store.Project `json:"project"`
+	}
+	_ = json.Unmarshal(tokOkRec.Body.Bytes(), &tokResp)
+	if tokResp.Project.TokenAccount != "sphinx.nearlytrade.near" || tokResp.Project.TokenSymbol != "SPHINX" {
+		t.Fatalf("expected token linked on project, got %+v", tokResp.Project)
+	}
 }

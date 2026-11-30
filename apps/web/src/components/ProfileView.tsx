@@ -39,6 +39,7 @@ interface ProfileViewProps {
   onProfileUpdated: (profile: UserProfile) => void;
   onOpenClaimModal?: (mode: "claim" | "new") => void;
   onPostVideoForProject?: (project: Project) => void;
+  onLaunchTokenForProject?: (project: Project) => void;
 }
 
 const AVATAR_COLORS = ["#58CC02", "#1CB0F6", "#FFC800", "#CE82FF", "#FF4B4B", "#FF9600"];
@@ -48,6 +49,7 @@ export function ProfileView({
   onProfileUpdated,
   onOpenClaimModal,
   onPostVideoForProject,
+  onLaunchTokenForProject,
 }: ProfileViewProps) {
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [hexAccount, setHexAccount] = useState("");
@@ -513,6 +515,24 @@ export function ProfileView({
                         <span>+ Post Video</span>
                       </button>
                     )}
+                    {p.tokenAccount ? (
+                      <a
+                        href={`https://nearly.trade/${encodeURIComponent(p.tokenAccount)}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex h-8 items-center gap-1 rounded-xl border border-[#FFC800]/50 bg-[#FFC800]/15 px-2.5 text-[11px] font-black text-[#FFD94A] transition hover:bg-[#FFC800] hover:text-[#291E00]"
+                      >
+                        <span>${p.tokenSymbol || p.tokenAccount.split(".")[0].toUpperCase()}</span>
+                      </a>
+                    ) : onLaunchTokenForProject ? (
+                      <button
+                        type="button"
+                        onClick={() => onLaunchTokenForProject(p)}
+                        className="inline-flex h-8 items-center gap-1 rounded-xl border border-[#FFC800]/50 bg-[#FFC800]/15 px-2.5 text-[11px] font-extrabold text-[#FFD94A] transition hover:bg-[#FFC800] hover:text-[#291E00]"
+                      >
+                        <span>🪙 Launch Token</span>
+                      </button>
+                    ) : null}
                     <button
                       type="button"
                       onClick={() => onJumpToProject(p)}
@@ -563,7 +583,13 @@ export function ProfileView({
                           p.userVerdict === "correct" ? "text-[#58CC02]" : "text-[#FF4B4B]"
                         }`}
                       >
-                        {p.userVerdict === "correct" ? "✓ AI Right" : "✗ AI Wrong"}
+                        {p.userVerdict === "correct"
+                          ? "✓ AI Right"
+                          : p.userVerdictDirection === "higher"
+                            ? "✗ Too Low ↑"
+                            : p.userVerdictDirection === "lower"
+                              ? "✗ Too High ↓"
+                              : "✗ AI Wrong"}
                       </span>
                     </div>
                     <div className="flex items-center gap-2.5">

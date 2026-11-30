@@ -524,10 +524,10 @@ export async function importNearKeyBackup(raw: string, passphrase?: string): Pro
 }
 
 /**
- * Signs a claim/create action locally using the browser's Ed25519 private key.
+ * Signs a claim/create/token action locally using the browser's Ed25519 private key.
  * The private key NEVER leaves the browser.
  */
-export async function signNearAction(action: "claim" | "create"): Promise<{
+export async function signNearAction(action: "claim" | "create" | "token"): Promise<{
   userId: string;
   timestamp: string;
   signature: string;
@@ -543,3 +543,25 @@ export async function signNearAction(action: "claim" | "create"): Promise<{
     signature: bytesToHex(sigBytes),
   };
 }
+
+/**
+ * Signs a 32-byte NEAR mainnet transaction SHA-256 hash using the browser's encrypted Ed25519 keypair.
+ * The private key NEVER leaves the browser.
+ */
+export async function signNearTxHash(txHash: Uint8Array): Promise<{
+  accountId: string;
+  publicKeyBytes: Uint8Array;
+  publicKeyStr: string;
+  signature: Uint8Array;
+}> {
+  const kp = await ensureNearKeypair();
+  const publicKeyBytes = hexToBytes(kp.nearAccountId);
+  const signature = await ed.signAsync(txHash, hexToBytes(kp.seedHex));
+  return {
+    accountId: kp.nearAccountId,
+    publicKeyBytes,
+    publicKeyStr: kp.publicKey,
+    signature,
+  };
+}
+

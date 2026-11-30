@@ -49,9 +49,10 @@ import { ProfileView } from "./ProfileView";
 import { SearchOverlay } from "./SearchOverlay";
 import { ShareCardModal } from "./ShareCardModal";
 import { ClaimProjectModal } from "./ClaimProjectModal";
+import { TokenDrawer } from "./TokenDrawer";
 
 type MainTab = "fyp" | "community" | "near-projects" | "launch" | "tracks" | "profile";
-type SideDrawer = "none" | "comments" | "rubric";
+type SideDrawer = "none" | "comments" | "rubric" | "token";
 
 const FALLBACK_TRACK: TrackMeta = {
   slug: "open-innovation",
@@ -101,6 +102,7 @@ export function TikTokApp({ initialPinSlug = "" }: { initialPinSlug?: string }) 
     mode: "claim" | "new";
     project: Project | null;
   }>({ open: false, mode: "claim", project: null });
+  const [launchTargetProject, setLaunchTargetProject] = useState<Project | null>(null);
 
   // Metadata, judge profile & live visitor stats
   const [tracks, setTracks] = useState<TrackMeta[]>([]);
@@ -447,19 +449,22 @@ export function TikTokApp({ initialPinSlug = "" }: { initialPinSlug?: string }) 
 
   // Handle human rating: AI Right vs AI Wrong
   const handleVote = useCallback(
-    async (project: Project, verdict: "correct" | "incorrect") => {
+    async (project: Project, verdict: "correct" | "incorrect", direction?: "higher" | "lower") => {
       if (votingMap[project.id]) return;
       setVotingMap((m) => ({ ...m, [project.id]: true }));
       try {
-        const res = await submitHumanVerdict(project.slug, verdict);
+        const res = await submitHumanVerdict(project.slug, verdict, direction);
         setFeed((prev) =>
           prev.map((p) =>
             p.id === project.id
               ? {
                   ...p,
                   userVerdict: res.userVerdict,
+                  userVerdictDirection: res.userVerdictDirection,
                   humanCorrectCount: res.humanCorrectCount,
                   humanIncorrectCount: res.humanIncorrectCount,
+                  humanTooLowCount: res.humanTooLowCount,
+                  humanTooHighCount: res.humanTooHighCount,
                 }
               : p,
           ),
@@ -467,15 +472,21 @@ export function TikTokApp({ initialPinSlug = "" }: { initialPinSlug?: string }) 
         if (res.profile) {
           setProfile(res.profile);
         }
+        const dirLabel =
+          direction === "higher"
+            ? "↑ Marked Underrated!"
+            : direction === "lower"
+              ? "↓ Marked Overrated!"
+              : verdict === "correct"
+                ? "✓ Switched to AI Right"
+                : "✗ Disputed — pick ↑ or ↓";
         setXpPop({
           projectId: project.id,
           key: Date.now(),
           label:
             res.xpDelta > 0
-              ? `+${res.xpDelta} XP · ${verdict === "correct" ? "AI Verified!" : "AI Disputed!"}`
-              : verdict === "correct"
-                ? "✓ Switched to AI Right"
-                : "✗ Switched to AI Wrong",
+              ? `+${res.xpDelta} XP · ${verdict === "correct" ? "AI Verified!" : direction === "higher" ? "Underrated ↑" : direction === "lower" ? "Overrated ↓" : "AI Disputed!"}`
+              : dirLabel,
         });
       } catch {
         showToast("Could not save rating — check connection.");
@@ -1013,6 +1024,13 @@ export function TikTokApp({ initialPinSlug = "" }: { initialPinSlug?: string }) 
                           onClaimProject={(p) =>
                             setClaimModal({ open: true, mode: "claim", project: p })
                           }
+                          onOpenToken={() =>
+                            setDrawer((d) => (d === "token" ? "none" : "token"))
+                          }
+                          onLaunchToken={(p) => {
+                            setLaunchTargetProject(p);
+                            setActiveTab("launch");
+                          }}
                         />
                       </div>
                     );
@@ -1057,11 +1075,31 @@ export function TikTokApp({ initialPinSlug = "" }: { initialPinSlug?: string }) 
 
         {activeTab === "launch" && (
           <LaunchView
+            initialProject={launchTargetProject}
             onExploreFeed={() => {
               setPinSlug("");
               setActiveTab("fyp");
             }}
             onPrepareProject={() => setClaimModal({ open: true, mode: "new", project: null })}
+            onTokenAttached={(updatedProj, updatedProfile) => {
+              setProfile(updatedProfile);
+              setFeed((prev) =>
+                prev.map((p) =>
+                  p.id === updatedProj.id ||
+                  p.slug === updatedProj.slug ||
+                  (updatedProj.parentProjectSlug && p.parentProjectSlug === updatedProj.parentProjectSlug)
+                    ? {
+                        ...p,
+                        tokenAccount: updatedProj.tokenAccount,
+                        tokenSymbol: updatedProj.tokenSymbol,
+                        tokenPoolId: updatedProj.tokenPoolId,
+                        tokenLaunchId: updatedProj.tokenLaunchId,
+                      }
+                    : p,
+                ),
+              );
+              showToast(`🪙 $${updatedProj.tokenSymbol || "TOKEN"} linked to ${updatedProj.name}! (+100 XP)`);
+            }}
           />
         )}
 
@@ -1082,12 +1120,16 @@ export function TikTokApp({ initialPinSlug = "" }: { initialPinSlug?: string }) 
             onPostVideoForProject={(p) =>
               setClaimModal({ open: true, mode: "claim", project: p })
             }
+            onLaunchTokenForProject={(p) => {
+              setLaunchTargetProject(p);
+              setActiveTab("launch");
+            }}
           />
         )}
       </main>
 
       {/* ===================================================================== */}
-      {/* TIKTOK COMMENTS OR LOOPS.HOUSE RUBRIC DRAWER                          */}
+      {/* TIKTOK COMMENTS, RUBRIC, OR LIVE TOKEN DRAWER                         */}
       {/* (Docked right on lg+, Slide-up sheet on mobile/tablet!)               */}
       {/* ===================================================================== */}
       {isFeedView && activeProject && drawer === "comments" && (
@@ -1109,6 +1151,13 @@ export function TikTokApp({ initialPinSlug = "" }: { initialPinSlug?: string }) 
           }}
           onClose={() => setDrawer("none")}
           onVote={(v) => void handleVote(activeProject, v)}
+        />
+      )}
+
+      {isFeedView && activeProject && activeProject.tokenAccount && drawer === "token" && (
+        <TokenDrawer
+          project={activeProject}
+          onClose={() => setDrawer("none")}
         />
       )}
 

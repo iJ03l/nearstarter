@@ -26,6 +26,8 @@ func setupTestAPI(t *testing.T) *API {
 		"../../../../infra/d1/migrations/0001_init.sql",
 		"../../../../infra/d1/migrations/0002_visitors.sql",
 		"../../../../infra/d1/migrations/0003_claims_near_projects.sql",
+		"../../../../infra/d1/migrations/0005_verdict_direction.sql",
+		"../../../../infra/d1/migrations/0004_project_tokens.sql",
 	} {
 		schema, err := os.ReadFile(mig)
 		if err != nil {
@@ -265,5 +267,54 @@ func TestUploadedAIJudgeNoServerJudgingAndHexAccountWorkflow(t *testing.T) {
 	_ = json.Unmarshal(recVis.Body.Bytes(), &visStats)
 	if visStats.AllTimeVisitors < 2 || visStats.CurrentVisitors < 2 {
 		t.Fatalf("expected >=2 all-time and current visitors, got %+v", visStats)
+	}
+}
+
+func TestDirectionalDisagreementVerdict(t *testing.T) {
+	api := setupTestAPI(t)
+
+	// 1. User A disagrees and says AI scored too low ("higher" / underrated)
+	req1 := httptest.NewRequest(http.MethodPost, "/api/projects/sphinx-privacy/verdict", bytes.NewBufferString(`{"verdict":"incorrect","direction":"higher","handle":"alice.near"}`))
+	req1.Header.Set("X-User-Id", "user-alice")
+	rec1 := httptest.NewRecorder()
+	api.ServeHTTP(rec1, req1)
+	if rec1.Code != http.StatusOK {
+		t.Fatalf("verdict higher failed: %d %s", rec1.Code, rec1.Body.String())
+	}
+	var out1 map[string]any
+	_ = json.Unmarshal(rec1.Body.Bytes(), &out1)
+	if out1["userVerdict"] != "incorrect" || out1["userVerdictDirection"] != "higher" {
+		t.Fatalf("unexpected out1: %v", out1)
+	}
+	if int(out1["humanIncorrectCount"].(float64)) != 1 || int(out1["humanTooLowCount"].(float64)) != 1 || int(out1["humanTooHighCount"].(float64)) != 0 {
+		t.Fatalf("unexpected counts1: %v", out1)
+	}
+
+	// 2. User B disagrees and says AI scored too high ("lower" / overrated)
+	req2 := httptest.NewRequest(http.MethodPost, "/api/projects/sphinx-privacy/verdict", bytes.NewBufferString(`{"verdict":"incorrect","direction":"lower","handle":"bob.near"}`))
+	req2.Header.Set("X-User-Id", "user-bob")
+	rec2 := httptest.NewRecorder()
+	api.ServeHTTP(rec2, req2)
+	if rec2.Code != http.StatusOK {
+		t.Fatalf("verdict lower failed: %d %s", rec2.Code, rec2.Body.String())
+	}
+	var out2 map[string]any
+	_ = json.Unmarshal(rec2.Body.Bytes(), &out2)
+	if int(out2["humanIncorrectCount"].(float64)) != 2 || int(out2["humanTooLowCount"].(float64)) != 1 || int(out2["humanTooHighCount"].(float64)) != 1 {
+		t.Fatalf("unexpected counts2: %v", out2)
+	}
+
+	// 3. User A switches to "correct" -> clears direction and decrements humanTooLowCount
+	req3 := httptest.NewRequest(http.MethodPost, "/api/projects/sphinx-privacy/verdict", bytes.NewBufferString(`{"verdict":"correct","direction":"higher","handle":"alice.near"}`))
+	req3.Header.Set("X-User-Id", "user-alice")
+	rec3 := httptest.NewRecorder()
+	api.ServeHTTP(rec3, req3)
+	if rec3.Code != http.StatusOK {
+		t.Fatalf("verdict switch to correct failed: %d %s", rec3.Code, rec3.Body.String())
+	}
+	var out3 map[string]any
+	_ = json.Unmarshal(rec3.Body.Bytes(), &out3)
+	if out3["userVerdictDirection"] != "" || int(out3["humanCorrectCount"].(float64)) != 1 || int(out3["humanIncorrectCount"].(float64)) != 1 || int(out3["humanTooLowCount"].(float64)) != 0 || int(out3["humanTooHighCount"].(float64)) != 1 {
+		t.Fatalf("unexpected counts3: %v", out3)
 	}
 }

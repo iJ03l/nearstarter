@@ -473,3 +473,61 @@ func (a *API) handleListNearProjects(w http.ResponseWriter, r *http.Request) {
 		"hasMore":       offset+len(items) < total,
 	})
 }
+
+// handleAttachProjectToken links a live nearly.trade token contract to an owned project.
+func (a *API) handleAttachProjectToken(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	slug := r.PathValue("slug")
+	userID := getUserID(r)
+
+	if err := verifyNearSignature(userID, r.Header.Get("X-Near-Signature"), r.Header.Get("X-Near-Timestamp"), "token"); err != nil {
+		writeErr(w, http.StatusUnauthorized, err.Error())
+		return
+	}
+
+	var req struct {
+		TokenAccount  string `json:"tokenAccount"`
+		TokenSymbol   string `json:"tokenSymbol"`
+		TokenPoolID   string `json:"tokenPoolId"`
+		TokenLaunchID int64  `json:"tokenLaunchId"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&req); err != nil {
+		writeErr(w, http.StatusBadRequest, "invalid json body")
+		return
+	}
+	tokenAcc := strings.ToLower(strings.TrimSpace(req.TokenAccount))
+	if tokenAcc == "" || len(tokenAcc) > 64 || !strings.Contains(tokenAcc, ".") {
+		writeErr(w, http.StatusBadRequest, "valid NEAR token account is required (e.g. ticker.nearlytrade.near)")
+		return
+	}
+	symbol := strings.ToUpper(strings.TrimSpace(req.TokenSymbol))
+	if symbol == "" {
+		symbol = strings.ToUpper(strings.Split(tokenAcc, ".")[0])
+	}
+
+	proj, err := a.store.GetProjectBySlug(ctx, slug, userID)
+	if errors.Is(err, store.ErrNotFound) {
+		writeErr(w, http.StatusNotFound, "project not found")
+		return
+	}
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if proj.OwnerUserID == "" || !strings.EqualFold(proj.OwnerUserID, userID) {
+		writeErr(w, http.StatusForbidden, "only the verified owner of this project can link its token")
+		return
+	}
+
+	updated, err := a.store.AttachProjectToken(ctx, proj, userID, tokenAcc, symbol, req.TokenPoolID, req.TokenLaunchID)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	profile, _ := a.store.GetOrCreateUserProfile(ctx, userID, "")
+	writeJSON(w, http.StatusOK, map[string]any{
+		"project": updated,
+		"profile": profile,
+	})
+}
+

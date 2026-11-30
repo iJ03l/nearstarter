@@ -1,7 +1,7 @@
 "use client";
 
 import React from "react";
-import { CheckCircle2, ChevronRight, Github, Globe, Plus, Rocket } from "lucide-react";
+import { CheckCircle2, ChevronRight, Coins, Github, Globe, Plus, Rocket } from "lucide-react";
 import type { Project, TrackMeta } from "@/lib/types";
 import { builderHandle, scoreColor } from "@/lib/format";
 import { NearstarterMascot } from "./BrandLogo";
@@ -18,12 +18,14 @@ interface ProjectReelCardProps {
   isNearActive: boolean;
   muted: boolean;
   onToggleMute: () => void;
-  onVote: (project: Project, verdict: "correct" | "incorrect") => void;
+  onVote: (project: Project, verdict: "correct" | "incorrect", direction?: "higher" | "lower") => void;
   onOpenComments: (project: Project) => void;
   onOpenRubric: (project: Project) => void;
   onShare: (project: Project) => void;
   onSelectTrack?: (slug: string) => void;
   onClaimProject?: (project: Project) => void;
+  onOpenToken?: (project: Project) => void;
+  onLaunchToken?: (project: Project) => void;
   currentUserId?: string;
   voting?: boolean;
   rankBadge?: string;
@@ -48,6 +50,8 @@ export function ProjectReelCard({
   onShare,
   onSelectTrack,
   onClaimProject,
+  onOpenToken,
+  onLaunchToken,
   currentUserId,
   voting = false,
   rankBadge,
@@ -180,12 +184,15 @@ export function ProjectReelCard({
                 <button
                   type="button"
                   onClick={() => onOpenRubric(project)}
-                  title={`${project.humanIncorrectCount} community member${project.humanIncorrectCount === 1 ? "" : "s"} disputed the AI Judge verdict`}
+                  title={`${project.humanIncorrectCount} community member${project.humanIncorrectCount === 1 ? "" : "s"} disputed the AI Judge verdict (${project.humanTooLowCount ?? 0} say higher, ${project.humanTooHighCount ?? 0} say lower)`}
                   className="pointer-events-auto inline-flex items-center gap-1 rounded-full border border-[#FF4B4B]/70 bg-[#FF4B4B]/25 px-2 py-0.5 text-[10.5px] font-black uppercase tracking-wide text-[#FFD4D4] shadow-md backdrop-blur-md transition hover:bg-[#FF4B4B]/40"
                 >
                   <span aria-hidden="true">🔥</span>
                   <span>
                     Disputed · {project.humanIncorrectCount}
+                    {((project.humanTooLowCount ?? 0) > 0 || (project.humanTooHighCount ?? 0) > 0)
+                      ? ` (${project.humanTooLowCount ?? 0}↑ ${project.humanTooHighCount ?? 0}↓)`
+                      : ""}
                   </span>
                 </button>
               )}
@@ -233,20 +240,47 @@ export function ProjectReelCard({
                 <Rocket className="size-2.5" /> Claim
               </button>
             ) : null}
+            {project.tokenAccount && onOpenToken && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onOpenToken(project);
+                }}
+                className="pointer-events-auto inline-flex items-center gap-1 rounded-full border border-[#FFC800]/65 bg-[#FFC800]/20 px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wide text-[#FFD94A] shadow backdrop-blur-md transition hover:bg-[#FFC800] hover:text-[#291E00]"
+              >
+                <Coins className="size-2.5" /> $
+                {project.tokenSymbol || project.tokenAccount.split(".")[0].toUpperCase()}
+              </button>
+            )}
             {onClaimProject &&
               currentUserId &&
               project.ownerUserId &&
               project.ownerUserId.toLowerCase() === currentUserId.toLowerCase() && (
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onClaimProject(project);
-                  }}
-                  className="pointer-events-auto inline-flex items-center gap-1 rounded-full border border-[#00EC97]/60 bg-[#00EC97]/20 px-2 py-0.5 text-[9.5px] font-black uppercase tracking-wide text-white backdrop-blur-md transition hover:bg-[#00EC97] hover:text-[#062218]"
-                >
-                  <Plus className="size-2.5" strokeWidth={3} /> Post Video
-                </button>
+                <>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onClaimProject(project);
+                    }}
+                    className="pointer-events-auto inline-flex items-center gap-1 rounded-full border border-[#00EC97]/60 bg-[#00EC97]/20 px-2 py-0.5 text-[9.5px] font-black uppercase tracking-wide text-white backdrop-blur-md transition hover:bg-[#00EC97] hover:text-[#062218]"
+                  >
+                    <Plus className="size-2.5" strokeWidth={3} /> Post Video
+                  </button>
+                  {!project.tokenAccount && onLaunchToken && (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onLaunchToken(project);
+                      }}
+                      className="pointer-events-auto inline-flex items-center gap-1 rounded-full border border-[#FFC800]/60 bg-[#FFC800]/20 px-2 py-0.5 text-[9.5px] font-black uppercase tracking-wide text-[#FFD94A] backdrop-blur-md transition hover:bg-[#FFC800] hover:text-[#291E00]"
+                    >
+                      <Coins className="size-2.5" /> Launch Token
+                    </button>
+                  )}
+                </>
               )}
           </div>
 

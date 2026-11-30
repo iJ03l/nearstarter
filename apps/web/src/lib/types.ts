@@ -99,6 +99,8 @@ export interface Project {
   aiScore?: number | null;
   humanCorrectCount: number;
   humanIncorrectCount: number;
+  humanTooLowCount?: number;
+  humanTooHighCount?: number;
   commentsCount: number;
   impressionsCount: number;
   totalWatchMs: number;
@@ -107,9 +109,14 @@ export interface Project {
   ownerXHandle?: string;
   claimedAt?: string;
   parentProjectSlug?: string;
+  tokenAccount?: string;
+  tokenLaunchId?: number;
+  tokenPoolId?: string;
+  tokenSymbol?: string;
   aiJudgement?: AIJudgement | null;
   media?: ProjectMedia | null;
   userVerdict?: "" | "correct" | "incorrect";
+  userVerdictDirection?: "" | "higher" | "lower";
   fypScore?: number;
   fypReason?: string;
 }
@@ -156,6 +163,7 @@ export interface Comment {
   authorHandle: string;
   authorColor: string;
   userVerdict?: "" | "correct" | "incorrect";
+  userVerdictDirection?: "" | "higher" | "lower";
   body: string;
   likesCount: number;
   repliesCount: number;

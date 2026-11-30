@@ -227,8 +227,9 @@ func (s *SQLiteStore) ClaimProjectAndCreateUpdate(
 			repo_url, demo_url, video_url, links_json, team_json, won_bounties_json,
 			primary_track, tracks_json, event_slug, event_name, loops_url, is_winner,
 			enriched, submitted_at, synced_at, ai_score,
-			owner_user_id, owner_x_handle, claimed_at, parent_project_slug
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'near-projects', ?, ?, 0, 1, ?, ?, ?, ?, ?, ?, ?)
+			owner_user_id, owner_x_handle, claimed_at, parent_project_slug,
+			token_account, token_launch_id, token_pool_id, token_symbol
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'near-projects', ?, ?, 0, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 	`,
 		newIDStr, newSlug, original.Name, tagline, desc, desc, original.LogoURL,
 		marshalOr(original.ScreenshotURLs, "[]"),
@@ -242,6 +243,7 @@ func (s *SQLiteStore) ClaimProjectAndCreateUpdate(
 		original.LoopsURL,
 		now, now, aiScoreVal,
 		userID, xHandle, now, rootParentSlug,
+		original.TokenAccount, original.TokenLaunchID, original.TokenPoolID, original.TokenSymbol,
 	)
 	if err != nil {
 		return nil, err
@@ -435,3 +437,36 @@ func (s *SQLiteStore) ListOwnedProjects(ctx context.Context, userID string, limi
 	}
 	return out, nil
 }
+
+// AttachProjectToken links a launched nearly.trade token to the project and all sibling reels
+// sharing the same root slug owned by ownerUserID, and awards +100 builder XP.
+func (s *SQLiteStore) AttachProjectToken(
+	ctx context.Context,
+	project *Project,
+	ownerUserID, tokenAccount, tokenSymbol, tokenPoolID string,
+	tokenLaunchID int64,
+) (*Project, error) {
+	tokenAccount = strings.ToLower(strings.TrimSpace(tokenAccount))
+	tokenSymbol = strings.ToUpper(strings.TrimSpace(tokenSymbol))
+	tokenPoolID = strings.TrimSpace(tokenPoolID)
+	rootSlug := project.Slug
+	if project.ParentProjectSlug != "" {
+		rootSlug = project.ParentProjectSlug
+	}
+
+	_, err := s.db.ExecContext(ctx, `
+		UPDATE projects
+		SET token_account = ?, token_launch_id = ?, token_pool_id = ?, token_symbol = ?
+		WHERE owner_user_id = ?
+		  AND (id = ? OR slug = ? OR parent_project_slug = ?)
+	`, tokenAccount, tokenLaunchID, tokenPoolID, tokenSymbol, ownerUserID, project.ID, rootSlug, rootSlug)
+	if err != nil {
+		return nil, err
+	}
+
+	_, _ = s.GetOrCreateUserProfile(ctx, ownerUserID, "")
+	_, _ = s.db.ExecContext(ctx, `UPDATE user_profiles SET xp = xp + 100 WHERE user_id = ?`, ownerUserID)
+
+	return s.GetProjectByID(ctx, project.ID, ownerUserID)
+}
+

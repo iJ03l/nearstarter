@@ -82,6 +82,8 @@ type Project struct {
 	AIScore             *float64           `json:"aiScore"`
 	HumanCorrectCount   int                `json:"humanCorrectCount"`
 	HumanIncorrectCount int                `json:"humanIncorrectCount"`
+	HumanTooLowCount    int                `json:"humanTooLowCount"`
+	HumanTooHighCount   int                `json:"humanTooHighCount"`
 	CommentsCount       int                `json:"commentsCount"`
 	ImpressionsCount    int                `json:"impressionsCount"`
 	TotalWatchMS        int64              `json:"totalWatchMs"`
@@ -90,11 +92,16 @@ type Project struct {
 	OwnerXHandle        string             `json:"ownerXHandle,omitempty"`
 	ClaimedAt           string             `json:"claimedAt,omitempty"`
 	ParentProjectSlug   string             `json:"parentProjectSlug,omitempty"`
+	TokenAccount        string             `json:"tokenAccount,omitempty"`
+	TokenLaunchID       int64              `json:"tokenLaunchId,omitempty"`
+	TokenPoolID         string             `json:"tokenPoolId,omitempty"`
+	TokenSymbol         string             `json:"tokenSymbol,omitempty"`
 
 	// Hydrated per-request fields
 	AIJudgement *AIJudgement  `json:"aiJudgement,omitempty"`
 	Media       *ProjectMedia `json:"media,omitempty"`
-	UserVerdict string        `json:"userVerdict,omitempty"` // "" | "correct" | "incorrect"
+	UserVerdict          string        `json:"userVerdict,omitempty"`          // "" | "correct" | "incorrect"
+	UserVerdictDirection string        `json:"userVerdictDirection,omitempty"` // "" | "higher" | "lower"
 	FYPScore    float64       `json:"fypScore,omitempty"`
 	FYPReason   string        `json:"fypReason,omitempty"`
 }
@@ -125,7 +132,8 @@ type HumanVerdict struct {
 	ProjectID  string `json:"projectId"`
 	UserID     string `json:"userId"`
 	UserHandle string `json:"userHandle"`
-	Verdict    string `json:"verdict"` // "correct" | "incorrect"
+	Verdict    string `json:"verdict"`   // "correct" | "incorrect"
+	Direction  string `json:"direction"` // "" | "higher" | "lower"
 	Reason     string `json:"reason"`
 	CreatedAt  string `json:"createdAt"`
 	UpdatedAt  string `json:"updatedAt"`
@@ -139,7 +147,8 @@ type Comment struct {
 	UserID       string    `json:"userId"`
 	AuthorHandle string    `json:"authorHandle"`
 	AuthorColor  string    `json:"authorColor"`
-	UserVerdict  string    `json:"userVerdict,omitempty"`
+	UserVerdict          string    `json:"userVerdict,omitempty"`
+	UserVerdictDirection string    `json:"userVerdictDirection,omitempty"`
 	Body         string    `json:"body"`
 	LikesCount   int       `json:"likesCount"`
 	RepliesCount int       `json:"repliesCount"`
@@ -215,6 +224,7 @@ type UserSignalSummary struct {
 	SeenOrder       map[string]int    // 0 = most recently seen, higher = older
 	SkippedIDs      map[string]bool   // projects the user quick-skipped
 	VotedProjectIDs map[string]string // projectID -> verdict
+	VotedDirections map[string]string // projectID -> direction ("higher" | "lower" | "")
 	DisputeBias     float64           // >0 means user engages heavily with disputed projects
 	TotalEvents     int
 }

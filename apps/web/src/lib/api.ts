@@ -248,20 +248,29 @@ export async function searchProjects(query: string, track?: string): Promise<{ i
 export async function submitHumanVerdict(
   slug: string,
   verdict: "correct" | "incorrect",
+  direction?: "" | "higher" | "lower",
   reason?: string,
 ): Promise<{
   projectId: string;
   slug: string;
   userVerdict: "correct" | "incorrect";
+  userVerdictDirection: "" | "higher" | "lower";
   humanCorrectCount: number;
   humanIncorrectCount: number;
+  humanTooLowCount: number;
+  humanTooHighCount: number;
   xpDelta: number;
   profile: UserProfile;
 }> {
   const { handle } = getOrCreateJudgeIdentity();
   return apiFetch(`/projects/${encodeURIComponent(slug)}/verdict`, {
     method: "POST",
-    body: JSON.stringify({ verdict, reason: reason ?? "", handle }),
+    body: JSON.stringify({
+      verdict,
+      direction: verdict === "incorrect" ? (direction ?? "") : "",
+      reason: reason ?? "",
+      handle,
+    }),
   });
 }
 
@@ -430,4 +439,26 @@ export async function fetchNearProjects(params?: {
   const qs = sp.toString();
   return apiFetch<FeedResponse>(`/near-projects${qs ? `?${qs}` : ""}`);
 }
+
+export async function attachProjectToken(
+  slug: string,
+  payload: {
+    tokenAccount: string;
+    tokenSymbol: string;
+    tokenPoolId?: string;
+    tokenLaunchId?: number;
+  },
+): Promise<{ project: Project; profile: UserProfile }> {
+  const sig = await signNearAction("token");
+  return apiFetch(`/projects/${encodeURIComponent(slug)}/token`, {
+    method: "POST",
+    headers: {
+      "X-User-Id": sig.userId,
+      "X-Near-Signature": sig.signature,
+      "X-Near-Timestamp": sig.timestamp,
+    },
+    body: JSON.stringify(payload),
+  });
+}
+
 

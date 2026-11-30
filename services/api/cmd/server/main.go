@@ -45,6 +45,7 @@ func main() {
 	for _, extraMig := range []string{
 		"../../infra/d1/migrations/0002_visitors.sql",
 		"../../infra/d1/migrations/0003_claims_near_projects.sql",
+		"../../infra/d1/migrations/0004_project_tokens.sql",
 	} {
 		if raw, err := os.ReadFile(extraMig); err == nil {
 			_ = st.Migrate(ctx, string(raw))
