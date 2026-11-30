@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Rocket,
   Sparkles,
@@ -172,6 +172,7 @@ export function LaunchView({
   onPrepareProject,
   onTokenAttached,
 }: LaunchViewProps) {
+  const scrollRef = useRef<HTMLDivElement | null>(null);
   const [launchMode, setLaunchMode] = useState<"create" | "link">("create");
   const [accountId, setAccountId] = useState("");
   const [balanceYocto, setBalanceYocto] = useState("0");
@@ -239,6 +240,44 @@ export function LaunchView({
     txHash?: string;
     projectName?: string;
   } | null>(null);
+  const [launchedTokens, setLaunchedTokens] = useState<
+    Array<{
+      tokenAccount: string;
+      symbol: string;
+      name?: string;
+      txHash?: string;
+      projectName?: string;
+      launchedAt: string;
+    }>
+  >([]);
+  const [copiedTokenCA, setCopiedTokenCA] = useState("");
+
+  const LAUNCHED_TOKENS_KEY = "nearstarter_launched_tokens_v1";
+
+  const recordLaunchedToken = useCallback(
+    (entry: {
+      tokenAccount: string;
+      symbol: string;
+      name?: string;
+      txHash?: string;
+      projectName?: string;
+    }) => {
+      setLaunchedTokens((prev) => {
+        const key = entry.tokenAccount.toLowerCase();
+        const next = [
+          { ...entry, launchedAt: new Date().toISOString() },
+          ...prev.filter((t) => t.tokenAccount.toLowerCase() !== key),
+        ].slice(0, 20);
+        try {
+          window.localStorage.setItem(LAUNCHED_TOKENS_KEY, JSON.stringify(next));
+        } catch {
+          // ignore storage errors
+        }
+        return next;
+      });
+    },
+    [],
+  );
 
   const refreshBalance = useCallback(async (acc: string) => {
     if (!acc) return;
@@ -264,10 +303,51 @@ export function LaunchView({
       .then((g) => setGasBufferYocto(g))
       .catch(() => {});
 
+    let stored: Array<{
+      tokenAccount: string;
+      symbol: string;
+      name?: string;
+      txHash?: string;
+      projectName?: string;
+      launchedAt: string;
+    }> = [];
+    try {
+      const raw = window.localStorage.getItem(LAUNCHED_TOKENS_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) stored = parsed;
+      }
+    } catch {
+      // ignore
+    }
+    if (stored.length > 0) setLaunchedTokens(stored);
+
     void fetchProfile()
       .then((res) => {
         const deduped = dedupeProjects(res.ownedProjects || []);
         setOwnedProjects(deduped);
+        const fromProjects = deduped
+          .filter((p) => p.tokenAccount)
+          .map((p) => ({
+            tokenAccount: p.tokenAccount!,
+            symbol: (p.tokenSymbol || p.tokenAccount!.split(".")[0]).toUpperCase(),
+            name: p.name,
+            projectName: p.name,
+            launchedAt: new Date().toISOString(),
+          }));
+        if (fromProjects.length > 0) {
+          setLaunchedTokens((prev) => {
+            const seen = new Set(prev.map((x) => x.tokenAccount.toLowerCase()));
+            const merged = [...prev];
+            for (const item of fromProjects) {
+              if (!seen.has(item.tokenAccount.toLowerCase())) {
+                seen.add(item.tokenAccount.toLowerCase());
+                merged.push(item);
+              }
+            }
+            return merged.slice(0, 20);
+          });
+        }
         if (!initialProject && deduped.length > 0) {
           const first = deduped.find((p) => !p.tokenAccount) || deduped[0];
           applyProjectPrefill(first);
@@ -649,6 +729,34 @@ export function LaunchView({
         txHash: res.txHash,
         projectName: selectedProject?.name,
       });
+      recordLaunchedToken({
+        tokenAccount: res.tokenAccount,
+        symbol: res.symbol,
+        name: cleanName,
+        txHash: res.txHash,
+        projectName: selectedProject?.name,
+      });
+      // Wipe all launch inputs cleanly after launch completes
+      setName("");
+      setSymbol("");
+      setDescription("");
+      setIconUrl("");
+      setIconUploadErr("");
+      setShowIconUrlInput(false);
+      setWebsite("");
+      setTwitter("");
+      setTelegram("");
+      setDevBuyNear("");
+      setFeeTo("");
+      setPoolFee(10000);
+      setTaxEnabled(false);
+      setBuyTaxPct("1");
+      setSellTaxPct("1");
+      setTaxCreatorPct("100");
+      setTaxBurnPct("0");
+      setTaxHoldersPct("0");
+      setQuoteTotalYocto("");
+      scrollRef.current?.scrollTo({ top: 0, behavior: "smooth" });
       void refreshBalance(accountId);
     } catch (err) {
       const parsed = logAppError(err, "launchToken", {
@@ -700,7 +808,14 @@ export function LaunchView({
         symbol: sym,
         projectName: selectedProject.name,
       });
+      recordLaunchedToken({
+        tokenAccount: rec.token || cleanToken,
+        symbol: sym,
+        name: rec.name || selectedProject.name,
+        projectName: selectedProject.name,
+      });
       setExistingTokenInput("");
+      scrollRef.current?.scrollTo({ top: 0, behavior: "smooth" });
     } catch (err) {
       const parsed = logAppError(err, "linkExistingToken", {
         tokenAccount: cleanToken,
@@ -713,9 +828,108 @@ export function LaunchView({
     }
   };
 
+  const handleCopyTokenCA = (ca: string) => {
+    if (!navigator.clipboard) return;
+    void navigator.clipboard.writeText(ca);
+    setCopiedTokenCA(ca);
+    setTimeout(() => setCopiedTokenCA((cur) => (cur === ca ? "" : cur)), 1800);
+  };
+
   return (
-    <div className="no-scrollbar h-full w-full overflow-y-auto px-4 pb-24 pt-[92px] md:px-8 md:pb-12 md:pt-20">
-      <div className="mx-auto max-w-[820px] space-y-5">
+    <div
+      ref={scrollRef}
+      aria-busy={busy}
+      className="no-scrollbar relative h-full w-full overflow-y-auto px-4 pb-24 pt-[92px] md:px-8 md:pb-12 md:pt-20"
+    >
+      {/* Full-State Loading Overlay while launching or verifying */}
+      {busy && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#0B1419]/80 px-4 backdrop-blur-sm"
+        >
+          <div className="w-full max-w-[400px] rounded-3xl border-2 border-[#FFC800]/60 bg-[#131F24] p-6 text-center shadow-2xl">
+            <div className="mx-auto flex size-14 items-center justify-center rounded-2xl border-2 border-[#FFC800]/50 bg-[#FFC800]/15 text-[#FFC800]">
+              <Sparkles className="size-7 animate-spin" />
+            </div>
+            <h2 className="mt-4 font-display text-[19px] font-bold text-white">
+              Launching on NEAR Mainnet...
+            </h2>
+            <p className="mt-1.5 text-[13px] font-bold text-[#FFC800]">
+              {progressMsg || "Signing & confirming transaction on-chain..."}
+            </p>
+            <p className="mt-2 text-[11.5px] font-semibold text-[#8FA5B2]">
+              Please keep this tab open while the NEP-141 token &amp; Rhea DCL pool finalize.
+            </p>
+          </div>
+        </div>
+      )}
+
+      <div
+        className={`mx-auto max-w-[820px] space-y-5 transition-opacity ${
+          busy ? "pointer-events-none select-none opacity-45" : ""
+        }`}
+      >
+        {/* Tokens Launched Through Nearstarter (Displayed at Top) */}
+        {launchedTokens.length > 0 && (
+          <div className="rounded-3xl border-2 border-[#58CC02]/50 bg-[#131F24] p-4 sm:p-5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Coins className="size-4 text-[#FFC800]" />
+                <h2 className="font-display text-[15px] font-bold text-white">
+                  Launched Tokens ({launchedTokens.length})
+                </h2>
+              </div>
+              <span className="text-[11px] font-bold text-[#89E219]">
+                Live on NEAR Mainnet
+              </span>
+            </div>
+            <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
+              {launchedTokens.map((tok) => (
+                <div
+                  key={tok.tokenAccount}
+                  className="flex items-center justify-between gap-2.5 rounded-2xl border border-[#2A3E49] bg-[#0E171D] px-3.5 py-2.5"
+                >
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5">
+                      <span className="font-display text-[14px] font-bold text-[#FFC800]">
+                        ${tok.symbol}
+                      </span>
+                      {tok.projectName && (
+                        <span className="truncate rounded-full bg-[#58CC02]/15 px-2 py-0.5 text-[10px] font-extrabold text-[#89E219]">
+                          {tok.projectName}
+                        </span>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleCopyTokenCA(tok.tokenAccount)}
+                      title="Copy token contract address"
+                      className="mt-0.5 inline-flex max-w-full items-center gap-1 font-mono-code text-[11px] font-bold text-[#9EB3BF] hover:text-white"
+                    >
+                      <span className="truncate">{tok.tokenAccount}</span>
+                      {copiedTokenCA === tok.tokenAccount ? (
+                        <Check className="size-3 shrink-0 text-[#58CC02]" />
+                      ) : (
+                        <Copy className="size-3 shrink-0 text-[#6C8493]" />
+                      )}
+                    </button>
+                  </div>
+                  <a
+                    href={`https://nearly.trade/${encodeURIComponent(tok.tokenAccount)}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex h-8 shrink-0 items-center gap-1 rounded-xl border border-[#FFC800]/45 bg-[#FFC800]/15 px-2.5 text-[11px] font-extrabold text-[#FFC800] hover:bg-[#FFC800]/25"
+                  >
+                    <span>Trade</span>
+                    <ArrowUpRight className="size-3.5" />
+                  </a>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
         {/* Hero Header */}
         <div className="relative overflow-hidden rounded-3xl border-2 border-[#FFC800]/45 bg-[radial-gradient(circle_at_15%_15%,rgba(255,200,0,0.16),transparent_48%),radial-gradient(circle_at_85%_80%,rgba(88,204,2,0.16),transparent_50%),#131F24] p-5 sm:p-6">
           <div className="flex flex-wrap items-center justify-between gap-4">
