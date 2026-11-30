@@ -878,14 +878,14 @@ export function LaunchView({
                 )}
               </div>
 
-              {/* Fee Mode (fee_mode: creator | burn | holders) */}
+              {/* Creator Fee Mode & Fee Sharing (fee_mode + fee_to) */}
               <div className="rounded-2xl border border-[#20323C] bg-[#0E171D] p-3.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <label className="text-[11px] font-extrabold uppercase tracking-wider text-[#9EB3BF]">
-                    Creator Fee Mode (`fee_mode`)
+                    Creator Fee Mode &amp; Sharing (`fee_mode`)
                   </label>
                   <span className="text-[11px] font-bold text-[#6C8493]">
-                    {creatorSharePct}% creator · 20% protocol · 10% referral · 10% NEARLY
+                    {creatorSharePct}% creator side · 20% protocol · 10% referral · 10% NEARLY
                   </span>
                 </div>
                 <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-3">
@@ -902,7 +902,9 @@ export function LaunchView({
                             : "border-[#2A3E49] bg-[#131F24] text-[#9EB3BF] hover:border-[#58CC02] hover:text-white"
                         }`}
                       >
-                        <p className="font-display text-[13.5px] font-bold">{opt.label}</p>
+                        <p className="font-display text-[13.5px] font-bold">
+                          {opt.value === "holders" ? "Share with Holders" : opt.label}
+                        </p>
                         <p className="mt-0.5 text-[10.5px] font-semibold leading-snug opacity-85">
                           {opt.desc}
                         </p>
@@ -910,6 +912,20 @@ export function LaunchView({
                     );
                   })}
                 </div>
+                <p className="mt-2 text-[11px] font-semibold text-[#7A919E]">
+                  Share fees on-chain via <strong className="text-white">Share with Holders</strong>, route to a team multisig/DAO in{" "}
+                  <code className="text-[#9EB3BF]">fee_to</code>, or split tax below. For off-chain USD{" "}
+                  <strong className="text-white">𝕏 Payout</strong> splits to any `@handle`, launch on{" "}
+                  <a
+                    href="https://nearly.trade/launch"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-[#1CB0F6] hover:underline"
+                  >
+                    nearly.trade/launch
+                  </a>{" "}
+                  and link the token here.
+                </p>
               </div>
 
               {/* First Buy (dev_buy) + Fee Recipient (creator mode only) */}
@@ -937,7 +953,7 @@ export function LaunchView({
                 </div>
                 <div>
                   <label className="text-[11px] font-extrabold uppercase tracking-wider text-[#9EB3BF]">
-                    Fee Recipient (`fee_to`, Optional)
+                    Fee Recipient / Team DAO (`fee_to`, Optional)
                   </label>
                   <input
                     type="text"
@@ -946,7 +962,7 @@ export function LaunchView({
                     onChange={(e) => setFeeTo(e.target.value)}
                     placeholder={
                       feeMode === "creator"
-                        ? "Default: your signing NEAR account"
+                        ? "e.g. team.sputnik-dao.near (default: you)"
                         : `Not used in ${feeMode} mode`
                     }
                     className="mt-1 h-10 w-full rounded-xl border-2 border-[#2A3E49] bg-[#0E171D] px-3 text-[12px] font-semibold text-white placeholder:text-[#526976] focus:border-[#FFC800] focus:outline-none disabled:opacity-45"
@@ -954,15 +970,15 @@ export function LaunchView({
                 </div>
               </div>
 
-              {/* Optional Buy/Sell Tax */}
+              {/* Optional Buy/Sell Tax & Fee Sharing Split */}
               <div className="rounded-2xl border border-[#20323C] bg-[#0E171D] p-3.5">
                 <label className="flex cursor-pointer items-center justify-between gap-2">
                   <div>
                     <p className="text-[12px] font-extrabold text-white">
-                      Optional Buy / Sell Tax (0%–4% per side)
+                      Optional Buy / Sell Tax &amp; Custom Fee Sharing (0%–4% per side)
                     </p>
                     <p className="text-[11px] font-semibold text-[#6C8493]">
-                      Requires 1% pool fee (max 5% combined). Split across Creator / Burn / Holders must total 100%.
+                      Share tax revenue between Creator, Burn, and Holders (requires 1% pool fee; split must total 100%).
                     </p>
                   </div>
                   <input
@@ -974,7 +990,7 @@ export function LaunchView({
                 </label>
 
                 {taxEnabled && (
-                  <div className="mt-3 space-y-2.5 border-t border-[#20323C] pt-3">
+                  <div className="mt-3 space-y-3 border-t border-[#20323C] pt-3">
                     <div className="grid grid-cols-2 gap-2.5">
                       <div>
                         <label className="text-[10.5px] font-extrabold uppercase text-[#9EB3BF]">
@@ -1005,9 +1021,50 @@ export function LaunchView({
                         />
                       </div>
                     </div>
+
+                    {/* 1-Click Fee Share Presets */}
+                    <div className="flex flex-wrap gap-1.5">
+                      {[
+                        { label: "50% Creator / 50% Holders", c: "50", b: "0", h: "50" },
+                        { label: "34/33/33 Balanced", c: "34", b: "33", h: "33" },
+                        { label: "50% Burn / 50% Holders", c: "0", b: "50", h: "50" },
+                        { label: "100% Holders", c: "0", b: "0", h: "100" },
+                        { label: "100% Creator", c: "100", b: "0", h: "0" },
+                      ].map((preset) => (
+                        <button
+                          key={preset.label}
+                          type="button"
+                          onClick={() => {
+                            setTaxCreatorPct(preset.c);
+                            setTaxBurnPct(preset.b);
+                            setTaxHoldersPct(preset.h);
+                          }}
+                          className="rounded-lg border border-[#2A3E49] bg-[#131F24] px-2.5 py-1 text-[10.5px] font-extrabold text-[#B8CBD5] transition hover:border-[#FFC800] hover:text-white"
+                        >
+                          {preset.label}
+                        </button>
+                      ))}
+                    </div>
+
+                    {/* Visual Split Bar */}
+                    <div className="flex h-2.5 w-full overflow-hidden rounded-full bg-[#131F24]">
+                      <div
+                        className="h-full bg-[#FFC800] transition-all"
+                        style={{ width: `${Math.max(0, Math.min(100, Number(taxCreatorPct) || 0))}%` }}
+                      />
+                      <div
+                        className="h-full bg-[#FF4B4B] transition-all"
+                        style={{ width: `${Math.max(0, Math.min(100, Number(taxBurnPct) || 0))}%` }}
+                      />
+                      <div
+                        className="h-full bg-[#58CC02] transition-all"
+                        style={{ width: `${Math.max(0, Math.min(100, Number(taxHoldersPct) || 0))}%` }}
+                      />
+                    </div>
+
                     <div className="grid grid-cols-3 gap-2">
                       <div>
-                        <label className="text-[10.5px] font-extrabold uppercase text-[#9EB3BF]">
+                        <label className="text-[10.5px] font-extrabold uppercase text-[#FFC800]">
                           Creator %
                         </label>
                         <input
@@ -1020,7 +1077,7 @@ export function LaunchView({
                         />
                       </div>
                       <div>
-                        <label className="text-[10.5px] font-extrabold uppercase text-[#9EB3BF]">
+                        <label className="text-[10.5px] font-extrabold uppercase text-[#FF7B7B]">
                           Burn %
                         </label>
                         <input
@@ -1033,7 +1090,7 @@ export function LaunchView({
                         />
                       </div>
                       <div>
-                        <label className="text-[10.5px] font-extrabold uppercase text-[#9EB3BF]">
+                        <label className="text-[10.5px] font-extrabold uppercase text-[#89E219]">
                           Holders %
                         </label>
                         <input
