@@ -14,6 +14,9 @@ import {
   Link2,
   CheckCircle2,
   AlertCircle,
+  Upload,
+  Trash2,
+  Image as ImageIcon,
 } from "lucide-react";
 import type { Project, UserProfile } from "@/lib/types";
 import {
@@ -91,6 +94,75 @@ function isValidIconUri(v: string): boolean {
   return /^(https:\/\/|ipfs:\/\/|data:image\/)/i.test(s);
 }
 
+/**
+ * Compresses an uploaded image file client-side into a square WebP (or PNG fallback) data URI
+ * that fits strictly within nearlytrade.near's max_icon_bytes (default 16 KB, targeting <= 4 KB
+ * to keep on-chain storage deposit minimal).
+ */
+async function compressTokenImage(file: File, maxBytes: number): Promise<string> {
+  const objectUrl = URL.createObjectURL(file);
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error("Could not decode image file"));
+      el.src = objectUrl;
+    });
+
+    const side = Math.min(img.naturalWidth || img.width, img.naturalHeight || img.height);
+    const sx = Math.max(0, Math.floor(((img.naturalWidth || img.width) - side) / 2));
+    const sy = Math.max(0, Math.floor(((img.naturalHeight || img.height) - side) / 2));
+
+    const enc = new TextEncoder();
+    const targetBytes = Math.min(4096, maxBytes);
+    const sizes = [128, 112, 96, 80, 64];
+    const qualities = [0.85, 0.72, 0.58, 0.45, 0.35];
+
+    let bestCandidate = "";
+    let bestLen = Infinity;
+
+    for (const dim of sizes) {
+      const canvas = document.createElement("canvas");
+      canvas.width = dim;
+      canvas.height = dim;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) throw new Error("Canvas unavailable in browser");
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = "high";
+      ctx.drawImage(img, sx, sy, side, side, 0, 0, dim, dim);
+
+      for (const q of qualities) {
+        const dataUrl = canvas.toDataURL("image/webp", q);
+        if (!dataUrl.startsWith("data:image/webp")) break; // browser lacks WebP encode
+        const len = enc.encode(dataUrl).length;
+        if (len < bestLen) {
+          bestLen = len;
+          bestCandidate = dataUrl;
+        }
+        if (len <= targetBytes) return dataUrl;
+      }
+
+      // PNG / JPEG fallback if WebP wasn't small enough or unsupported
+      for (const mime of ["image/jpeg", "image/png"] as const) {
+        const dataUrl = canvas.toDataURL(mime, 0.72);
+        const len = enc.encode(dataUrl).length;
+        if (len < bestLen) {
+          bestLen = len;
+          bestCandidate = dataUrl;
+        }
+        if (len <= targetBytes) return dataUrl;
+      }
+    }
+
+    if (bestCandidate && bestLen <= maxBytes) {
+      return bestCandidate;
+    }
+    throw new Error(`Image is still too large after compression (max ${Math.round(maxBytes / 1024)} KB). Try a simpler image.`);
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
+}
+
 export function LaunchView({
   initialProject = null,
   onExploreFeed,
@@ -117,6 +189,9 @@ export function LaunchView({
     (initialProject?.tagline || initialProject?.description || "").slice(0, 500),
   );
   const [iconUrl, setIconUrl] = useState((initialProject?.logoUrl || "").slice(0, 16384));
+  const [uploadingIcon, setUploadingIcon] = useState(false);
+  const [iconUploadErr, setIconUploadErr] = useState("");
+  const [showIconUrlInput, setShowIconUrlInput] = useState(false);
   const [website, setWebsite] = useState(
     (
       initialProject?.demoUrl ||
@@ -365,6 +440,25 @@ export function LaunchView({
     void navigator.clipboard.writeText(accountId);
     setCopiedAddr(true);
     setTimeout(() => setCopiedAddr(false), 1800);
+  };
+
+  const handleIconFile = async (file: File | null | undefined) => {
+    if (!file) return;
+    if (!file.type.startsWith("image/")) {
+      setIconUploadErr("Please select an image file (PNG, JPG, WebP, GIF, SVG).");
+      return;
+    }
+    setIconUploadErr("");
+    setUploadingIcon(true);
+    try {
+      const dataUri = await compressTokenImage(file, maxIconBytes);
+      setIconUrl(dataUri);
+      setShowIconUrlInput(false);
+    } catch (err) {
+      setIconUploadErr(err instanceof Error ? err.message : "Could not process image.");
+    } finally {
+      setUploadingIcon(false);
+    }
   };
 
   const handleLaunch = async (e: React.FormEvent) => {
@@ -956,23 +1050,105 @@ export function LaunchView({
                 )}
               </div>
 
-              {/* Icon & Links (max 200 chars each, icon max_icon_bytes) */}
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <div>
-                  <div className="flex items-center justify-between text-[11px] font-extrabold uppercase tracking-wider text-[#9EB3BF]">
-                    <label>Icon URI (Optional)</label>
-                    <span className={iconBytes > maxIconBytes ? "text-[#FF4B4B]" : "text-[#6C8493]"}>
-                      {Math.ceil(iconBytes / 1024)}/{Math.round(maxIconBytes / 1024)} KB
-                    </span>
+              {/* Token Image Upload (client-side WebP compression to <= max_icon_bytes) */}
+              <div
+                onDragOver={(e) => e.preventDefault()}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  void handleIconFile(e.dataTransfer.files?.[0]);
+                }}
+                className="rounded-2xl border-2 border-dashed border-[#2A3E49] bg-[#0E171D] p-3.5 transition hover:border-[#FFC800]/60"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-3">
+                    <div className="flex size-14 shrink-0 items-center justify-center overflow-hidden rounded-2xl border-2 border-[#2A3E49] bg-[#131F24]">
+                      {iconUrl ? (
+                        <img
+                          src={iconUrl}
+                          alt="Token icon preview"
+                          className="size-full object-cover"
+                        />
+                      ) : (
+                        <ImageIcon className="size-6 text-[#526976]" />
+                      )}
+                    </div>
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <p className="text-[12px] font-extrabold text-white">
+                          Token Image (Optional)
+                        </p>
+                        <span
+                          className={`rounded-full px-2 py-0.5 text-[10px] font-black ${
+                            iconBytes > maxIconBytes
+                              ? "bg-[#FF4B4B]/20 text-[#FF7B7B]"
+                              : "bg-[#131F24] text-[#9EB3BF]"
+                          }`}
+                        >
+                          {(iconBytes / 1024).toFixed(1)}/{Math.round(maxIconBytes / 1024)} KB
+                        </span>
+                      </div>
+                      <p className="mt-0.5 text-[11px] font-semibold text-[#6C8493]">
+                        Upload PNG, JPG, WebP, or GIF — auto-cropped &amp; compressed on-device for NEAR storage.
+                      </p>
+                    </div>
                   </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <label className="btn-duo btn-duo-yellow inline-flex h-9 cursor-pointer items-center gap-1.5 px-3 text-[12px]">
+                      <Upload className="size-3.5" />
+                      <span>{uploadingIcon ? "Compressing..." : iconUrl ? "Change Image" : "Upload Image"}</span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        disabled={uploadingIcon}
+                        onChange={(e) => {
+                          void handleIconFile(e.target.files?.[0]);
+                          e.target.value = "";
+                        }}
+                        className="sr-only"
+                      />
+                    </label>
+                    {iconUrl && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIconUrl("");
+                          setIconUploadErr("");
+                        }}
+                        aria-label="Remove token image"
+                        className="inline-flex h-9 items-center gap-1 rounded-xl border border-[#2A3E49] bg-[#131F24] px-2.5 text-[11.5px] font-bold text-[#9EB3BF] hover:border-[#FF4B4B] hover:text-[#FF7B7B]"
+                      >
+                        <Trash2 className="size-3.5" />
+                        <span>Remove</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setShowIconUrlInput((v) => !v)}
+                      className="text-[11px] font-bold text-[#1CB0F6] hover:underline"
+                    >
+                      {showIconUrlInput ? "Hide URL" : "Or paste URL"}
+                    </button>
+                  </div>
+                </div>
+
+                {iconUploadErr && (
+                  <p className="mt-2 text-[11.5px] font-extrabold text-[#FF7B7B]">{iconUploadErr}</p>
+                )}
+
+                {showIconUrlInput && (
                   <input
                     type="text"
                     value={iconUrl}
                     onChange={(e) => setIconUrl(e.target.value)}
                     placeholder="https://..., ipfs://..., or data:image/..."
-                    className="mt-1 h-9 w-full rounded-xl border border-[#2A3E49] bg-[#0E171D] px-3 text-[12px] font-semibold text-white placeholder:text-[#526976] focus:border-[#FFC800] focus:outline-none"
+                    className="mt-2.5 h-9 w-full rounded-xl border border-[#2A3E49] bg-[#131F24] px-3 text-[12px] font-semibold text-white placeholder:text-[#526976] focus:border-[#FFC800] focus:outline-none"
                   />
-                </div>
+                )}
+              </div>
+
+              {/* Project Links (max 200 chars each) */}
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                 <div>
                   <div className="flex items-center justify-between text-[11px] font-extrabold uppercase tracking-wider text-[#9EB3BF]">
                     <label>Website (Optional)</label>
