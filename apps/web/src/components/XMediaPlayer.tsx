@@ -314,8 +314,8 @@ export function XMediaPlayer({
         />
       )}
 
-      {/* Minimal Unobtrusive Top-Right Floating Controls (tucked cleanly below the top switcher) */}
-      <div className="pointer-events-auto absolute right-2.5 top-12 z-20 flex items-center gap-1.5 md:right-3 md:top-13">
+      {/* Minimal Unobtrusive Top-Right Floating Controls (below mobile header) */}
+      <div className="pointer-events-auto absolute right-2.5 top-[86px] z-20 flex items-center gap-1.5 md:right-3 md:top-14">
         {mode === "native" && hasNativeVideo && srcStage < 2 && (
           <>
             <button
@@ -325,7 +325,7 @@ export function XMediaPlayer({
                 onToggleMute();
               }}
               aria-label={muted ? "Unmute video" : "Mute video"}
-              className={`flex size-8 items-center justify-center rounded-full border backdrop-blur-md transition ${
+              className={`flex size-10 items-center justify-center rounded-full border backdrop-blur-md transition md:size-8 ${
                 muted
                   ? "border-[#FFC800]/60 bg-black/45 text-[#FFC800]"
                   : "border-[#58CC02]/60 bg-black/45 text-[#89E219]"
@@ -342,7 +342,7 @@ export function XMediaPlayer({
               }}
               aria-label="Toggle fit or fill"
               title={fillMode === "contain" ? "Fill screen" : "Fit full video"}
-              className="flex size-8 items-center justify-center rounded-full border border-white/15 bg-black/45 text-white/85 backdrop-blur-md transition hover:text-white"
+              className="flex size-10 items-center justify-center rounded-full border border-white/15 bg-black/45 text-white/85 backdrop-blur-md transition hover:text-white md:size-8"
             >
               {fillMode === "contain" ? (
                 <Maximize2 className="size-3.5" />
@@ -489,9 +489,9 @@ export function XMediaPlayer({
             </div>
           )}
 
-          {/* Ultra-Slim TikTok Bottom Scrub Bar */}
+          {/* Slim TikTok Bottom Scrub Bar with generous mobile touch strip */}
           <div
-            className="absolute inset-x-0 bottom-0 z-30 h-4 px-0 pt-2.5"
+            className="absolute inset-x-0 bottom-0 z-30 h-6 px-0 pt-4"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="h-[3px] w-full overflow-hidden bg-white/20">
@@ -532,7 +532,7 @@ export function XMediaPlayer({
       {/* MODE 3: LIVE X / YOUTUBE IFRAME (STRICTLY MOUNTED IF ACTIVE) */}
       {/* ============================================================ */}
       {(mode === "iframe" || isYouTube || srcStage === 2) && (
-        <div className="relative flex h-full w-full flex-col bg-[#0B141A] pb-24 pl-1 pr-14 pt-12 md:px-3 md:pb-24 md:pt-14">
+        <div className="relative flex h-full w-full flex-col bg-[#0B141A] pb-24 pl-1 pr-14 pt-[86px] md:px-3 md:pb-24 md:pt-14">
           {isActive && media.embedUrl ? (
             <>
               {!iframeLoaded && (

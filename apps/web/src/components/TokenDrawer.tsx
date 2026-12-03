@@ -183,7 +183,7 @@ export function TokenDrawer({ project, onClose, onBackedSuccess }: TokenDrawerPr
   const isNearPair = !stats || stats.quoteAsset === WRAP_NEAR;
 
   return (
-    <aside className="fixed inset-x-0 bottom-0 z-40 flex max-h-[84dvh] flex-col rounded-t-[28px] border-t-2 border-[#2A3E49] bg-[#131F24] shadow-2xl lg:static lg:h-dvh lg:max-h-none lg:w-[400px] lg:shrink-0 lg:rounded-none lg:border-l-2 lg:border-t-0">
+    <aside className="fixed inset-x-0 bottom-0 z-50 flex max-h-[86dvh] flex-col rounded-t-[28px] border-t-2 border-[#2A3E49] bg-[#131F24] shadow-2xl lg:static lg:z-20 lg:h-dvh lg:max-h-none lg:w-[400px] lg:shrink-0 lg:rounded-none lg:border-l-2 lg:border-t-0">
       {/* Header */}
       <div className="flex items-center justify-between border-b-2 border-[#20323C] px-5 py-4">
         <div className="flex min-w-0 items-center gap-2.5">
@@ -195,7 +195,7 @@ export function TokenDrawer({ project, onClose, onBackedSuccess }: TokenDrawerPr
               ${symbol} · {project.name}
             </h2>
             <p className="truncate text-[11px] font-bold text-[#9EB3BF]">
-              Live on NEAR Mainnet · Rhea DCL
+              NEAR Mainnet · Rhea DCL
             </p>
           </div>
         </div>
@@ -204,7 +204,7 @@ export function TokenDrawer({ project, onClose, onBackedSuccess }: TokenDrawerPr
             type="button"
             onClick={() => void loadAll()}
             aria-label="Refresh token stats"
-            className="flex size-8 items-center justify-center rounded-full border border-[#2A3E49] bg-[#0E171D] text-[#9EB3BF] hover:text-white"
+            className="flex size-9 items-center justify-center rounded-full border border-[#2A3E49] bg-[#0E171D] text-[#9EB3BF] hover:text-white"
           >
             <RefreshCw className={`size-3.5 ${loading ? "animate-spin" : ""}`} />
           </button>
@@ -212,7 +212,7 @@ export function TokenDrawer({ project, onClose, onBackedSuccess }: TokenDrawerPr
             type="button"
             onClick={onClose}
             aria-label="Close token drawer"
-            className="flex size-8 items-center justify-center rounded-full border border-[#2A3E49] bg-[#0E171D] text-[#9EB3BF] hover:text-white"
+            className="flex size-9 items-center justify-center rounded-full border border-[#2A3E49] bg-[#0E171D] text-[#9EB3BF] hover:text-white"
           >
             <X className="size-4" />
           </button>
@@ -367,12 +367,12 @@ export function TokenDrawer({ project, onClose, onBackedSuccess }: TokenDrawerPr
               <span>Est. Output (5% slippage)</span>
               <span className="font-mono-code text-white">
                 {quoting
-                  ? "Quoting..."
+                  ? "..."
                   : quotedOut
                     ? side === "buy"
                       ? `${formatTokenUnits(quotedOut, stats?.decimals ?? 18, 2)} $${symbol}`
                       : `${formatYoctoToNear(quotedOut, 4)} Ⓝ`
-                    : "—"}
+                    : "-"}
               </span>
             </div>
 
@@ -382,20 +382,20 @@ export function TokenDrawer({ project, onClose, onBackedSuccess }: TokenDrawerPr
             <button
               type="submit"
               disabled={swapping || !amountInput.trim()}
-              className={`btn-duo h-10 w-full text-[13px] disabled:opacity-45 ${
+              className={`btn-duo h-11 w-full text-[13px] disabled:opacity-45 ${
                 side === "buy" ? "btn-duo-green" : "btn-duo-red"
               }`}
             >
               {swapping
-                ? "Signing on NEAR..."
+                ? "Signing..."
                 : side === "buy"
-                  ? `Buy $${symbol} with ${amountInput || "0"} NEAR`
-                  : `Sell ${amountInput || "0"} $${symbol} for NEAR`}
+                  ? `Buy $${symbol} (${amountInput || "0"} Ⓝ)`
+                  : `Sell ${amountInput || "0"} $${symbol}`}
             </button>
 
             {accountId && Number(nearBal) === 0 && (
               <p className="text-[10.5px] font-semibold text-[#6C8493]">
-                Fund your Nearstarter implicit account (<code className="text-[#9EB3BF]">{accountId.slice(0, 8)}...{accountId.slice(-4)}</code> in Profile) with NEAR to trade directly in-app.
+                Fund <code className="text-[#9EB3BF]">{accountId.slice(0, 8)}...{accountId.slice(-4)}</code> in Profile with NEAR to swap.
               </p>
             )}
           </form>

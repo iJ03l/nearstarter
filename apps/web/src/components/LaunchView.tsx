@@ -672,7 +672,7 @@ export function LaunchView({
       return;
     }
     if (!quoteTotalYocto) {
-      setError("Waiting for live NEAR mainnet quote — try again in a second.");
+      setError("Waiting for NEAR mainnet quote. Retry in a second.");
       return;
     }
     if (!hasEnoughBalance) {
@@ -935,15 +935,15 @@ export function LaunchView({
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div className="max-w-[540px]">
               <div className="inline-flex items-center gap-2 rounded-full border border-[#58CC02]/50 bg-[#58CC02]/15 px-3 py-0.5 text-[11px] font-black uppercase tracking-[0.12em] text-[#89E219]">
-                <Rocket className="size-3.5" /> 100% Frontend · NEAR Mainnet
+                <Rocket className="size-3.5" /> NEAR Mainnet
               </div>
               <h1 className="mt-2 font-display text-[26px] font-bold leading-tight text-white sm:text-[32px]">
-                Launch a Token Directly for Your Project
+                Launch a Token
               </h1>
               <p className="mt-1.5 text-[13px] font-semibold leading-relaxed text-[#B8CBD5]">
-                Signed directly in your browser against{" "}
+                Browser-signed via{" "}
                 <code className="rounded bg-[#0E171D] px-1.5 py-0.5 text-[#FFC800]">nearlytrade.near</code>{" "}
-                with instant Rhea DCL liquidity. Zero API keys, zero custody — you keep {creatorSharePct}% creator pool fees.
+                with Rhea DCL liquidity. Keep {creatorSharePct}% pool fees.
               </p>
             </div>
             <NearstarterMascot size={62} mood="happy" className="hidden shrink-0 sm:block" />
@@ -1022,18 +1022,18 @@ export function LaunchView({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h2 className="font-display text-[17px] font-bold text-white">
-                1. Choose Your Linked Project
+                1. Project (Optional)
               </h2>
               <p className="text-[12px] font-semibold text-[#9EB3BF]">
-                Launching attaches the live token badge &amp; trade drawer directly to your project videos.
+                Links the token pill &amp; trade drawer to your videos.
               </p>
             </div>
             <button
               type="button"
               onClick={onPrepareProject}
-              className="inline-flex h-9 items-center gap-1.5 rounded-xl border-2 border-[#00EC97]/45 bg-[#00EC97]/10 px-3 text-[12px] font-extrabold text-[#00EC97] hover:bg-[#00EC97]/20"
+              className="inline-flex h-10 items-center gap-1.5 rounded-xl border-2 border-[#00EC97]/45 bg-[#00EC97]/10 px-3 text-[12px] font-extrabold text-[#00EC97] hover:bg-[#00EC97]/20"
             >
-              <Plus className="size-3.5" /> Claim / Add Project
+              <Plus className="size-3.5" /> Add Project
             </button>
           </div>
 
@@ -1046,7 +1046,7 @@ export function LaunchView({
                     key={p.id}
                     type="button"
                     onClick={() => applyProjectPrefill(p)}
-                    className={`inline-flex items-center gap-1.5 rounded-xl border-2 px-3 py-2 text-[12.5px] font-bold transition ${
+                    className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border-2 px-3 py-2 text-[12.5px] font-bold transition ${
                       active
                         ? "border-[#FFC800] bg-[#FFC800]/15 text-white"
                         : "border-[#2A3E49] bg-[#0E171D] text-[#9EB3BF] hover:border-[#58CC02] hover:text-white"
@@ -1065,7 +1065,7 @@ export function LaunchView({
               <button
                 type="button"
                 onClick={() => applyProjectPrefill(null)}
-                className={`rounded-xl border-2 px-3 py-2 text-[12px] font-bold transition ${
+                className={`min-h-[38px] rounded-xl border-2 px-3 py-2 text-[12px] font-bold transition ${
                   !selectedProject
                     ? "border-[#1CB0F6] bg-[#1CB0F6]/15 text-white"
                     : "border-[#2A3E49] bg-[#0E171D] text-[#7A919E] hover:text-white"
@@ -1076,7 +1076,7 @@ export function LaunchView({
             </div>
           ) : (
             <p className="mt-2.5 text-[12px] font-semibold text-[#7A919E]">
-              No linked projects yet — click <strong className="text-white">Claim / Add Project</strong> above to tie your token to your videos, or launch a standalone token below.
+              Tap <strong className="text-white">Add Project</strong> to link a video, or launch standalone below.
             </p>
           )}
         </div>
@@ -1226,10 +1226,10 @@ export function LaunchView({
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#9EB3BF]">
-                      Buy &amp; Sell Fee Tax (0%–4% per side)
+                      Buy &amp; Sell Tax (0%-4%)
                     </p>
                     <p className="text-[11px] font-semibold text-[#6C8493]">
-                      Pick your trade tax and the NEAR wallet that receives fees — you keep 100% by default.
+                      Pick your trade tax and payout wallet. 100% yours by default.
                     </p>
                   </div>
                   <span className="rounded-full border border-[#2A3E49] bg-[#131F24] px-2.5 py-0.5 text-[10.5px] font-extrabold text-[#FFC800]">
@@ -1492,7 +1492,7 @@ export function LaunchView({
                         </span>
                       </div>
                       <p className="mt-0.5 text-[11px] font-semibold text-[#6C8493]">
-                        Upload PNG, JPG, WebP, or GIF — auto-cropped &amp; compressed on-device for NEAR storage.
+                        PNG, JPG, WebP, or GIF. Auto-compressed on-device.
                       </p>
                     </div>
                   </div>
@@ -1602,10 +1602,10 @@ export function LaunchView({
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#9EB3BF]">
-                      Live On-Chain Launch Cost (quote_launch)
+                      Launch Cost (quote_launch)
                     </p>
                     <p className="text-[11px] font-semibold text-[#6C8493]">
-                      Includes NEP-141 token deploy, Rhea DCL pool ({effectivePoolFee / 10000}%), storage &amp; any first buy (excess refunded).
+                      Covers deploy, Rhea DCL pool ({effectivePoolFee / 10000}%), storage &amp; first buy.
                     </p>
                   </div>
                   <p className="font-display text-[19px] font-bold tabular-nums text-[#FFC800]">
@@ -1613,28 +1613,28 @@ export function LaunchView({
                       ? "Quoting..."
                       : quoteTotalYocto
                         ? `${formatYoctoToNear(quoteTotalYocto, 4)} Ⓝ`
-                        : "—"}
+                        : "-"}
                   </p>
                 </div>
 
                 {quoteTotalYocto && (
                   <div className="space-y-1 border-t border-[#1E313B] pt-2 text-[11.5px] font-semibold">
                     <div className="flex items-center justify-between text-[#8FA5B2]">
-                      <span>Prepaid gas lock (300 TGas — unused refunded on-chain)</span>
+                      <span>Gas lock (300 TGas; unused refunded)</span>
                       <span className="font-mono-code tabular-nums text-[#DCE8EE]">
                         ~{formatYoctoToNear(gasBufferYocto, 3)} Ⓝ
                       </span>
                     </div>
                     <div className="flex items-center justify-between text-[#DCE8EE]">
-                      <span className="font-extrabold">Wallet balance required upfront</span>
+                      <span className="font-extrabold">Required upfront</span>
                       <span className="font-mono-code font-black tabular-nums text-[#58CC02]">
                         ~{formatYoctoToNear(totalRequiredYocto, 4)} Ⓝ
                       </span>
                     </div>
                     {!hasEnoughBalance && (
                       <p className="pt-1 text-[11.5px] font-extrabold text-[#FFC800]">
-                        Your wallet has {balanceNear} Ⓝ — add at least{" "}
-                        {formatYoctoToNear(shortfallYocto, 4)} Ⓝ more to cover upfront gas lock.
+                        Balance {balanceNear} Ⓝ. Add at least{" "}
+                        {formatYoctoToNear(shortfallYocto, 4)} Ⓝ more.
                       </p>
                     )}
                   </div>
@@ -1651,13 +1651,13 @@ export function LaunchView({
                 {busy ? (
                   <>
                     <Sparkles className="size-4 animate-spin" />
-                    <span>{progressMsg || "Launching on NEAR..."}</span>
+                    <span>{progressMsg || "Launching..."}</span>
                   </>
                 ) : (
                   <>
                     <Coins className="size-4" />
                     <span>
-                      Launch ${symbol || "TOKEN"} on NEAR Mainnet
+                      Launch ${symbol || "TOKEN"}
                       {quoteTotalYocto ? ` (${formatYoctoToNear(quoteTotalYocto, 3)} Ⓝ)` : ""}
                     </span>
                   </>
@@ -1667,9 +1667,7 @@ export function LaunchView({
           ) : (
             <form onSubmit={handleLinkExisting} className="mt-4 space-y-3">
               <p className="text-[12.5px] font-semibold text-[#9EB3BF]">
-                Already launched your token on{" "}
-                <strong className="text-white">nearly.trade</strong>? Paste its contract account below
-                — we verify it on-chain and attach the live token pill &amp; trade drawer to{" "}
+                Launched on <strong className="text-white">nearly.trade</strong>? Paste the token contract to link it to{" "}
                 <strong className="text-white">{selectedProject?.name || "your project"}</strong>.
               </p>
               <input

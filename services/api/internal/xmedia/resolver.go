@@ -208,7 +208,7 @@ func (r *Resolver) resolveLive(ctx context.Context, p *store.Project) (*store.Pr
 		return nil, false
 	}
 	if base.Kind != "x_post" || base.TweetID == "" {
-		// Direct video, YouTube, or none — definitive right away!
+		// Direct video, YouTube, or none: definitive right away.
 		return base, true
 	}
 
@@ -749,6 +749,6 @@ func (r *Resolver) ResolveTweetURL(ctx context.Context, rawURL string) (*store.P
 	if vx, ok := r.fetchVxTwitter(ctx, base); ok {
 		return vx, nil
 	}
-	return nil, fmt.Errorf("could not verify X post right now — make sure the post is public and try again")
+	return nil, fmt.Errorf("could not verify X post; ensure it is public and retry")
 }
 

@@ -194,7 +194,7 @@ export function CommentsDrawer({
       {/* Mobile backdrop tap to close */}
       <div className="flex-1 lg:hidden" onClick={onClose} />
 
-      <section className="flex h-[76dvh] w-full flex-col rounded-t-[28px] border-t-2 border-[#2A3E49] bg-[#131F24] shadow-2xl lg:h-full lg:rounded-none lg:border-l-2 lg:border-t-0">
+      <section className="flex h-[76dvh] w-full flex-col rounded-t-[28px] border-t-2 border-[#2A3E49] bg-[#131F24] shadow-2xl overscroll-contain lg:h-full lg:rounded-none lg:border-l-2 lg:border-t-0">
         {/* Drawer Header */}
         <div className="flex shrink-0 items-center justify-between border-b-2 border-[#20323C] px-4 py-3.5">
           <div className="flex items-center gap-2">
@@ -204,7 +204,7 @@ export function CommentsDrawer({
                 {formatCompact(total)} {total === 1 ? "Message" : "Messages"}
               </h3>
               <p className="mt-0.5 text-[10.5px] font-bold text-[#7A919E]">
-                Builder &amp; Backer Thread
+                Builders &amp; Backers
               </p>
             </div>
           </div>
@@ -214,7 +214,7 @@ export function CommentsDrawer({
               <button
                 type="button"
                 onClick={() => setSort("top")}
-                className={`rounded-lg px-2.5 py-1 transition ${
+                className={`min-h-[30px] rounded-lg px-2.5 py-1 transition ${
                   sort === "top" ? "bg-[#1CB0F6] text-[#062130]" : "text-[#9EB3BF] hover:text-white"
                 }`}
               >
@@ -223,7 +223,7 @@ export function CommentsDrawer({
               <button
                 type="button"
                 onClick={() => setSort("newest")}
-                className={`rounded-lg px-2.5 py-1 transition ${
+                className={`min-h-[30px] rounded-lg px-2.5 py-1 transition ${
                   sort === "newest" ? "bg-[#1CB0F6] text-[#062130]" : "text-[#9EB3BF] hover:text-white"
                 }`}
               >
@@ -234,7 +234,7 @@ export function CommentsDrawer({
               type="button"
               onClick={onClose}
               aria-label="Close messages"
-              className="flex size-8 items-center justify-center rounded-xl border border-[#2A3E49] bg-[#1A2A32] text-[#9EB3BF] transition hover:text-white"
+              className="flex size-9 items-center justify-center rounded-xl border border-[#2A3E49] bg-[#1A2A32] text-[#9EB3BF] transition hover:text-white"
             >
               <X className="size-4" strokeWidth={2.6} />
             </button>

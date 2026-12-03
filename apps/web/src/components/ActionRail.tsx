@@ -64,7 +64,7 @@ export function ActionRail({
       <button
         type="button"
         onClick={onOpenRubric}
-        title={`${project.name} — Inspect AI Judge & Project`}
+        title={`${project.name}: Inspect AI Judge`}
         className="group relative mb-0.5 flex flex-col items-center focus:outline-none"
       >
         <div
@@ -142,7 +142,7 @@ export function ActionRail({
               className={`absolute -right-1 -top-1 flex size-4 items-center justify-center rounded-full border border-[#0E171D] text-[9px] font-black shadow ${
                 dir === "higher" ? "bg-[#1CB0F6] text-[#062130]" : "bg-[#FFC800] text-[#291E00]"
               }`}
-              title={dir === "higher" ? "You said: Deserves Higher" : "You said: Deserves Lower"}
+              title={dir === "higher" ? "Deserves Higher" : "Deserves Lower"}
             >
               {dir === "higher" ? "↑" : "↓"}
             </span>
@@ -157,55 +157,62 @@ export function ActionRail({
         </span>
 
         {showDirPicker && (
-          <div
-            role="dialog"
-            aria-label="Which way was the AI wrong?"
-            className="absolute right-full top-1/2 z-40 mr-2.5 w-[196px] -translate-y-1/2 rounded-2xl border-2 border-[#2A3E49] bg-[#131F24]/95 p-2.5 shadow-2xl backdrop-blur-md sm:w-[212px]"
-          >
-            <p className="mb-2 text-center text-[10.5px] font-extrabold uppercase tracking-wider text-[#9EB3BF]">
-              {aiScore !== null ? `AI scored ${Math.round(aiScore)} — which way?` : "Which way was AI wrong?"}
-            </p>
-            <div className="flex flex-col gap-1.5">
-              <button
-                type="button"
-                disabled={voting}
-                onClick={() => {
-                  onVote("incorrect", "higher");
-                  setShowDirPicker(false);
-                }}
-                className={`flex items-center justify-between rounded-xl border-2 px-2.5 py-2 text-left transition ${
-                  dir === "higher"
-                    ? "border-[#1CB0F6] bg-[#1CB0F6]/20 text-white"
-                    : "border-[#2A3E49] bg-[#0E171D] text-[#DCE8EE] hover:border-[#1CB0F6]"
-                }`}
-              >
-                <div>
-                  <p className="text-[12px] font-black text-[#7AD9FF]">Underrated</p>
-                  <p className="text-[10px] font-semibold text-[#9EB3BF]">Deserves higher score</p>
-                </div>
-                <ArrowUp className="size-4 shrink-0 text-[#1CB0F6]" strokeWidth={3} />
-              </button>
-              <button
-                type="button"
-                disabled={voting}
-                onClick={() => {
-                  onVote("incorrect", "lower");
-                  setShowDirPicker(false);
-                }}
-                className={`flex items-center justify-between rounded-xl border-2 px-2.5 py-2 text-left transition ${
-                  dir === "lower"
-                    ? "border-[#FF4B4B] bg-[#FF4B4B]/20 text-white"
-                    : "border-[#2A3E49] bg-[#0E171D] text-[#DCE8EE] hover:border-[#FF4B4B]"
-                }`}
-              >
-                <div>
-                  <p className="text-[12px] font-black text-[#FF8080]">Overrated</p>
-                  <p className="text-[10px] font-semibold text-[#9EB3BF]">Deserves lower score</p>
-                </div>
-                <ArrowDown className="size-4 shrink-0 text-[#FF4B4B]" strokeWidth={3} />
-              </button>
+          <>
+            <div
+              className="fixed inset-0 z-30 md:hidden"
+              onClick={() => setShowDirPicker(false)}
+              aria-hidden="true"
+            />
+            <div
+              role="dialog"
+              aria-label="Which way was AI wrong?"
+              className="absolute right-full top-1/2 z-50 mr-2.5 w-[196px] -translate-y-1/2 rounded-2xl border-2 border-[#2A3E49] bg-[#131F24]/95 p-2.5 shadow-2xl backdrop-blur-md sm:w-[212px]"
+            >
+              <p className="mb-2 text-center text-[10.5px] font-extrabold uppercase tracking-wider text-[#9EB3BF]">
+                {aiScore !== null ? `AI ${Math.round(aiScore)}: pick direction` : "Pick direction"}
+              </p>
+              <div className="flex flex-col gap-1.5">
+                <button
+                  type="button"
+                  disabled={voting}
+                  onClick={() => {
+                    onVote("incorrect", "higher");
+                    setShowDirPicker(false);
+                  }}
+                  className={`flex min-h-[44px] items-center justify-between rounded-xl border-2 px-2.5 py-2 text-left transition ${
+                    dir === "higher"
+                      ? "border-[#1CB0F6] bg-[#1CB0F6]/20 text-white"
+                      : "border-[#2A3E49] bg-[#0E171D] text-[#DCE8EE] hover:border-[#1CB0F6]"
+                  }`}
+                >
+                  <div>
+                    <p className="text-[12px] font-black text-[#7AD9FF]">Underrated</p>
+                    <p className="text-[10px] font-semibold text-[#9EB3BF]">Higher score</p>
+                  </div>
+                  <ArrowUp className="size-4 shrink-0 text-[#1CB0F6]" strokeWidth={3} />
+                </button>
+                <button
+                  type="button"
+                  disabled={voting}
+                  onClick={() => {
+                    onVote("incorrect", "lower");
+                    setShowDirPicker(false);
+                  }}
+                  className={`flex min-h-[44px] items-center justify-between rounded-xl border-2 px-2.5 py-2 text-left transition ${
+                    dir === "lower"
+                      ? "border-[#FF4B4B] bg-[#FF4B4B]/20 text-white"
+                      : "border-[#2A3E49] bg-[#0E171D] text-[#DCE8EE] hover:border-[#FF4B4B]"
+                  }`}
+                >
+                  <div>
+                    <p className="text-[12px] font-black text-[#FF8080]">Overrated</p>
+                    <p className="text-[10px] font-semibold text-[#9EB3BF]">Lower score</p>
+                  </div>
+                  <ArrowDown className="size-4 shrink-0 text-[#FF4B4B]" strokeWidth={3} />
+                </button>
+              </div>
             </div>
-          </div>
+          </>
         )}
       </div>
 

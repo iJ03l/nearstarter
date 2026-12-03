@@ -27,10 +27,10 @@ export function ShareCardModal({ project, track, onClose }: ShareCardModalProps)
   const score = project.aiJudgement?.overallScore ?? project.aiScore ?? null;
   const tokLabel = project.tokenSymbol ? ` ($${project.tokenSymbol})` : "";
   const tweetText = project.tokenSymbol
-    ? `Watching ${project.name}${tokLabel} ship on @nearstarter${score !== null ? ` (AI ${Math.round(score)}/100)` : ""}.\n\nWatch the demo & back $${project.tokenSymbol} directly on NEAR 👇`
+    ? `Watching ${project.name}${tokLabel} ship on @nearstarter${score !== null ? ` (AI ${Math.round(score)}/100)` : ""}.\n\nBack $${project.tokenSymbol} on NEAR 👇`
     : score !== null
-      ? `Spotted ${project.name} (${track.name}) on @nearstarter — AI scored ${Math.round(score)}/100.\n\nWatch the demo & drop your verdict 👇`
-      : `Watch ${project.name} ship on @nearstarter and rate whether the AI got it Right or Wrong 👇`;
+      ? `Spotted ${project.name} (${track.name}) on @nearstarter (AI ${Math.round(score)}/100).\n\nWatch & rate 👇`
+      : `Watch ${project.name} ship on @nearstarter & rate the AI 👇`;
   const xIntentUrl = `https://x.com/intent/tweet?text=${encodeURIComponent(tweetText)}&url=${encodeURIComponent(shareUrl)}`;
 
   const handleCopy = () => {
@@ -47,25 +47,25 @@ export function ShareCardModal({ project, track, onClose }: ShareCardModalProps)
       onClick={onClose}
     >
       <div
-        className="w-full max-w-[600px] overflow-hidden rounded-3xl border-2 border-[#2A3E49] bg-[#131F24] shadow-2xl"
+        className="w-full max-w-[600px] overflow-hidden rounded-3xl border-2 border-[#2A3E49] bg-[#131F24] shadow-2xl overscroll-contain"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
         <div className="flex items-center justify-between border-b-2 border-[#20323C] px-5 py-3.5">
-          <div className="flex items-center gap-2 min-w-0">
+          <div className="flex min-w-0 items-center gap-2">
             <Sparkles className="size-4 shrink-0 text-[#58CC02]" />
             <h3 className="truncate font-display text-[17px] font-bold text-white">
               Share {project.name}
             </h3>
             <span className="shrink-0 rounded-full bg-[#58CC02]/15 px-2 py-0.5 text-[10px] font-extrabold text-[#89E219]">
-              Link Copied ✓
+              Copied ✓
             </span>
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="Close share card preview"
-            className="flex size-8 items-center justify-center rounded-xl bg-[#1A2A32] text-[#9EB3BF] hover:text-white"
+            className="flex size-9 items-center justify-center rounded-xl bg-[#1A2A32] text-[#9EB3BF] hover:text-white"
           >
             <X className="size-4" strokeWidth={2.6} />
           </button>
@@ -76,7 +76,7 @@ export function ShareCardModal({ project, track, onClose }: ShareCardModalProps)
           <div className="relative aspect-[1200/630] w-full overflow-hidden rounded-2xl border-2 border-[#2A3E49] bg-[#0B141A] shadow-xl">
             {!imgLoaded && (
               <div className="absolute inset-0 flex items-center justify-center text-[12px] font-extrabold text-[#9EB3BF]">
-                Rendering {project.name} share card…
+                Loading card...
               </div>
             )}
             <img

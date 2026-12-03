@@ -17,13 +17,13 @@ export async function generateMetadata({
 
   const sym = proj?.tokenSymbol ? ` ($${proj.tokenSymbol})` : "";
   const title = proj?.name
-    ? `${proj.name}${sym}${scoreLabel ? ` · ${scoreLabel}/100` : ""} — Watch & Back on nearstarter`
-    : "Watch Builders Ship. Back Them Early. · nearstarter";
+    ? `${proj.name}${sym}${scoreLabel ? ` · ${scoreLabel}/100` : ""} | nearstarter`
+    : "Watch Builders Ship. Back Early. | nearstarter";
 
   const tier = proj?.aiJudgement?.verdictTier;
   const description = proj?.name
-    ? `${trackName ? `${trackName} · ` : ""}${tier ? `${tier}. ` : ""}Watch ${proj.name} ship on nearstarter, debate builders & backers, or back${sym} on NEAR.`
-    : "Watch live builder demos from 𝕏 like TikTok, rate AI scores, and back builders directly on NEAR.";
+    ? `${trackName ? `${trackName} · ` : ""}${tier ? `${tier}. ` : ""}Watch ${proj.name} ship, message builders, or back${sym} on NEAR.`
+    : "Watch live crypto demos, rate AI scores, and back builders on NEAR.";
 
   const ogImageUrl = `https://nearstarter.online/og/${encodeURIComponent(decoded)}.png`;
 

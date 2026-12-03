@@ -153,13 +153,19 @@ export function TrackBadges({
       : "inline-flex max-w-full items-center gap-1 rounded-full px-2 py-0.5 text-[9.5px] font-black uppercase tracking-wide text-[#0B1C04]";
 
   const plusClasses = isCompact
-    ? "inline-flex shrink-0 cursor-pointer items-center justify-center rounded-full border border-[#36505E] bg-[#131F24] px-1.5 py-0.5 text-[10px] font-black text-[#58CC02] transition hover:border-[#58CC02] hover:bg-[#192A32] focus:outline-none focus:ring-2 focus:ring-[#58CC02]/60"
-    : "inline-flex shrink-0 cursor-pointer items-center justify-center rounded-full border border-white/30 bg-[#0E171D]/90 px-2 py-0.5 text-[9.5px] font-black tracking-wide text-white shadow-sm backdrop-blur-md transition hover:border-[#58CC02] hover:text-[#58CC02] focus:outline-none focus:ring-2 focus:ring-[#58CC02]/70";
+    ? "inline-flex min-h-[26px] min-w-[28px] shrink-0 cursor-pointer items-center justify-center rounded-full border border-[#36505E] bg-[#131F24] px-2 py-0.5 text-[10px] font-black text-[#58CC02] transition hover:border-[#58CC02] hover:bg-[#192A32] focus:outline-none focus:ring-2 focus:ring-[#58CC02]/60"
+    : "inline-flex min-h-[28px] min-w-[30px] shrink-0 cursor-pointer items-center justify-center rounded-full border border-white/30 bg-[#0E171D]/90 px-2.5 py-0.5 text-[9.5px] font-black tracking-wide text-white shadow-sm backdrop-blur-md transition hover:border-[#58CC02] hover:text-[#58CC02] focus:outline-none focus:ring-2 focus:ring-[#58CC02]/70";
 
   const popoverPositionClasses =
     popoverPlacement === "bottom"
       ? `top-full pt-2 ${alignPopover === "right" ? "right-0" : "left-0"}`
       : `bottom-full pb-2 ${alignPopover === "right" ? "right-0" : "left-0"}`;
+
+  const handleTriggerFocus = (e: React.FocusEvent<HTMLElement>) => {
+    if (e.currentTarget.matches(":focus-visible")) {
+      openMenu();
+    }
+  };
 
   return (
     <div
@@ -189,11 +195,14 @@ export function TrackBadges({
             tabIndex={0}
             aria-expanded={open}
             aria-controls={open ? popoverId : undefined}
-            aria-label={`Show ${others.length} other official tracks`}
-            onMouseEnter={openMenu}
-            onMouseLeave={scheduleClose}
-            onFocus={openMenu}
-            onBlur={scheduleClose}
+            aria-label={`Show ${others.length} other tracks`}
+            onPointerEnter={(e) => {
+              if (e.pointerType === "mouse") openMenu();
+            }}
+            onPointerLeave={(e) => {
+              if (e.pointerType === "mouse") scheduleClose();
+            }}
+            onFocus={handleTriggerFocus}
             onClick={handleToggle}
             onKeyDown={handleBadgeKeyDown}
             className={plusClasses}
@@ -205,11 +214,14 @@ export function TrackBadges({
             type="button"
             aria-expanded={open}
             aria-controls={open ? popoverId : undefined}
-            aria-label={`Show ${others.length} other official tracks`}
-            onMouseEnter={openMenu}
-            onMouseLeave={scheduleClose}
-            onFocus={openMenu}
-            onBlur={scheduleClose}
+            aria-label={`Show ${others.length} other tracks`}
+            onPointerEnter={(e) => {
+              if (e.pointerType === "mouse") openMenu();
+            }}
+            onPointerLeave={(e) => {
+              if (e.pointerType === "mouse") scheduleClose();
+            }}
+            onFocus={handleTriggerFocus}
             onClick={handleToggle}
             className={plusClasses}
           >
@@ -221,15 +233,19 @@ export function TrackBadges({
         <div
           id={popoverId}
           role="region"
-          aria-label="Other hackathon tracks"
-          onMouseEnter={openMenu}
-          onMouseLeave={scheduleClose}
+          aria-label="Other tracks"
+          onPointerEnter={(e) => {
+            if (e.pointerType === "mouse") openMenu();
+          }}
+          onPointerLeave={(e) => {
+            if (e.pointerType === "mouse") scheduleClose();
+          }}
           onClick={(e) => e.stopPropagation()}
           className={`absolute z-50 w-max min-w-[210px] max-w-[min(290px,calc(100vw-40px))] ${popoverPositionClasses}`}
         >
           <div className="rounded-2xl border-2 border-[#2F4653] bg-[#0F1B21]/98 p-2.5 shadow-[0_14px_34px_rgba(0,0,0,0.82)] backdrop-blur-xl">
             <div className="mb-1.5 flex items-center justify-between gap-2 px-1 text-[9.5px] font-black uppercase tracking-[0.12em] text-[#8FA7B3]">
-              <span>Also Submitted In</span>
+              <span>Tracks</span>
               <span className="text-[#58CC02]">+{others.length}</span>
             </div>
             <div className="flex flex-col gap-1">

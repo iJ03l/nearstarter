@@ -154,7 +154,7 @@ export function parseNearError(err: unknown, context = "app"): ParsedAppError {
       code: "STALE_TX",
       title: "Transaction Expired or Out of Sync",
       message: "The block hash or access-key nonce expired before confirmation.",
-      hint: "Wait a moment and click submit again — no funds were spent.",
+      hint: "Retry in a moment. No funds were spent.",
       raw,
       context,
       timestamp,

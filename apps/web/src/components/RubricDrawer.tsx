@@ -48,17 +48,17 @@ export function RubricDrawer({
     <div className="fixed inset-0 z-50 flex flex-col justify-end bg-black/55 backdrop-blur-[2px] lg:static lg:inset-auto lg:z-20 lg:h-dvh lg:w-[410px] lg:shrink-0 lg:bg-transparent lg:backdrop-blur-none">
       <div className="flex-1 lg:hidden" onClick={onClose} />
 
-      <section className="flex h-[78dvh] w-full flex-col rounded-t-[28px] border-t-2 border-[#2A3E49] bg-[#131F24] shadow-2xl lg:h-full lg:rounded-none lg:border-l-2 lg:border-t-0">
+      <section className="flex h-[78dvh] w-full flex-col rounded-t-[28px] border-t-2 border-[#2A3E49] bg-[#131F24] shadow-2xl overscroll-contain lg:h-full lg:rounded-none lg:border-l-2 lg:border-t-0">
         {/* Header */}
         <div className="flex shrink-0 items-center justify-between border-b-2 border-[#20323C] px-4 py-3.5">
           <div className="flex min-w-0 items-center gap-2">
             <Scale className="size-5 shrink-0 text-[#1CB0F6]" strokeWidth={2.5} />
             <div className="min-w-0">
               <h3 className="font-display text-[17px] font-bold leading-none text-white">
-                AI Judge Verdict
+                AI Verdict
               </h3>
               <div
-                title="Official track tags synced from nearhackathon.com (AI Judge scores primary track criteria)."
+                title="Track tags"
                 className="mt-1.5"
               >
                 <TrackBadges
@@ -79,7 +79,7 @@ export function RubricDrawer({
             type="button"
             onClick={onClose}
             aria-label="Close AI Judge report"
-            className="flex size-8 items-center justify-center rounded-xl border border-[#2A3E49] bg-[#1A2A32] text-[#9EB3BF] hover:text-white"
+            className="flex size-9 items-center justify-center rounded-xl border border-[#2A3E49] bg-[#1A2A32] text-[#9EB3BF] hover:text-white"
           >
             <X className="size-4" strokeWidth={2.6} />
           </button>
@@ -107,7 +107,7 @@ export function RubricDrawer({
                 </div>
                 <p className="mt-1 text-[12.5px] font-semibold leading-relaxed text-[#B8CBD5]">
                   {j?.summary ||
-                    "Inspect the submission details, repo, and demo below to cast your verdict."}
+                    "Review repo & demo below to vote."}
                 </p>
                 {j?.verdictTier && (
                   <p className="mt-1.5 text-[11px] font-extrabold text-[#1CB0F6]">

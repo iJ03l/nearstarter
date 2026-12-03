@@ -124,13 +124,12 @@ export function BrandProductCard({
           {/* Crisp Product Headline */}
           <h1 className="mt-2.5 font-display text-[23px] font-bold leading-[1.08] tracking-[-0.02em] text-white sm:mt-4 sm:text-[30px]">
             Watch Builders Ship.{" "}
-            <span className="text-[#58CC02]">Back Them Early.</span>
+            <span className="text-[#58CC02]">Back Early.</span>
           </h1>
           <p className="mt-1 text-[12px] font-semibold leading-snug text-[#A5BAC6] sm:mt-1.5 sm:text-[13.5px] sm:leading-relaxed">
-            Scroll real 𝕏 demos like TikTok. Challenge AI verdicts{" "}
+            Real 𝕏 build demos. Vote{" "}
             <strong className="text-[#89E219]">Right</strong> or{" "}
-            <strong className="text-[#FF7A7A]">Wrong</strong>, back builders in 1 tap, or launch
-            your own token on NEAR.
+            <strong className="text-[#FF7A7A]">Wrong</strong>, back in 1 tap, or launch on NEAR.
           </p>
 
           {/* 3 Visual Product Pillars */}
@@ -138,10 +137,10 @@ export function BrandProductCard({
             <div className="rounded-2xl border-2 border-[#20323C] bg-[#131F24]/90 p-2 sm:p-2.5">
               <Play className="size-3.5 text-[#58CC02] sm:size-4" strokeWidth={2.8} />
               <p className="mt-1 text-[11px] font-extrabold text-white sm:text-[12px]">
-                Watch Ships
+                Watch Demos
               </p>
               <p className="text-[9.5px] font-semibold text-[#879EA9] sm:text-[10.5px]">
-                Live 𝕏 build reels
+                Live 𝕏 reels
               </p>
             </div>
             <div className="rounded-2xl border-2 border-[#20323C] bg-[#131F24]/90 p-2 sm:p-2.5">
@@ -150,16 +149,16 @@ export function BrandProductCard({
                 1-Tap Back
               </p>
               <p className="text-[9.5px] font-semibold text-[#879EA9] sm:text-[10.5px]">
-                Trade &amp; launch tokens
+                Buy &amp; launch tokens
               </p>
             </div>
             <div className="rounded-2xl border-2 border-[#20323C] bg-[#131F24]/90 p-2 sm:p-2.5">
               <Scale className="size-3.5 text-[#1CB0F6] sm:size-4" strokeWidth={2.6} />
               <p className="mt-1 text-[11px] font-extrabold text-white sm:text-[12px]">
-                Scout Clout
+                Scout XP
               </p>
               <p className="text-[9.5px] font-semibold text-[#879EA9] sm:text-[10.5px]">
-                Early calls win XP
+                Rate AI scores
               </p>
             </div>
           </div>

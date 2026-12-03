@@ -95,7 +95,7 @@ func TestXVerifyClaimVideoAndNewNearProjectWorkflow(t *testing.T) {
 		TweetID:      "100",
 		XURL:         goodTweetURL,
 		AuthorHandle: "example",
-		TweetText:    "Verifying my @nearstarter account — Code: " + chResp.Verification.Code,
+		TweetText:    "Verifying my @nearstarter account | Code: " + chResp.Verification.Code,
 	}
 	vOkReq := httptest.NewRequest(http.MethodPost, "/api/x/verify", bytes.NewReader([]byte(`{"xHandle":"example","tweetUrl":"`+goodTweetURL+`"}`)))
 	vOkReq.Header.Set("X-User-Id", userA)

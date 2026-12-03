@@ -395,15 +395,21 @@ async function decryptBackupJson(parsed: Record<string, unknown>, passphrase: st
 }
 
 function triggerDownload(json: string, name: string) {
-  const blob = new Blob([json], { type: "application/json" });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = name;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  try {
+    const blob = new Blob([json], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = name;
+    a.rel = "noopener";
+    a.style.display = "none";
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  } catch {
+    // Some mobile in-app browsers restrict programmatic blob downloads.
+  }
 }
 
 /**
@@ -413,8 +419,8 @@ export async function downloadNearBackupFile(handle: string, passphrase: string)
   if (typeof window === "undefined") return;
   const json = await buildEncryptedBackupJson(handle, passphrase);
   const activeId = (window.localStorage.getItem(NEAR_ACCOUNT_KEY) || "account").slice(0, 10);
-  triggerDownload(json, `nearstarter-key-${activeId}.enc.json`);
   markKeyBackupExported();
+  triggerDownload(json, `nearstarter-key-${activeId}.enc.json`);
 }
 
 /**
@@ -423,8 +429,8 @@ export async function downloadNearBackupFile(handle: string, passphrase: string)
 export function downloadRawKeyFile(handle: string): void {
   if (typeof window === "undefined") return;
   const activeId = (window.localStorage.getItem(NEAR_ACCOUNT_KEY) || "account").slice(0, 10);
-  triggerDownload(buildNearBackupJson(handle), `nearstarter-key-${activeId}.RAW-SECRET.json`);
   markKeyBackupExported();
+  triggerDownload(buildNearBackupJson(handle), `nearstarter-key-${activeId}.RAW-SECRET.json`);
 }
 
 /**

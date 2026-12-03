@@ -780,7 +780,7 @@ func (e *Engine) deterministicRubricJudge(p *store.Project, track rubric.Track, 
 
 	weaknesses := []string{}
 	if !repoEv.Accessible {
-		weaknesses = append(weaknesses, "Could not inspect full public repository tree automatically — human code check recommended.")
+		weaknesses = append(weaknesses, "Full public repo tree unavailable; human code check recommended.")
 	}
 	if !repoEv.HasTests {
 		weaknesses = append(weaknesses, "No automated contract or integration test suite detected in top-level repo scan.")
@@ -915,13 +915,13 @@ func buildHeadline(name, track string, score float64, intents, nearAI, repoOK bo
 	case score >= 85:
 		return fmt.Sprintf("🏆 Grand Contender: real %s execution with deep NEAR primitives.", track)
 	case score >= 74 && (intents || nearAI):
-		return fmt.Sprintf("🔥 Strong %s ship — real NEAR Intents/AI in the core flow.", track)
+		return fmt.Sprintf("🔥 Strong %s ship: NEAR Intents/AI in core flow.", track)
 	case score >= 62:
-		return fmt.Sprintf("⚡ Solid %s prototype — worth human review on code depth.", track)
+		return fmt.Sprintf("⚡ Solid %s prototype; check repo code depth.", track)
 	case !repoOK:
-		return "⚠️ Public repo unverified — AI docked score per Loops.house code-first rule."
+		return "⚠️ Repo unverified; docked score per code-first rule."
 	default:
-		return "🧪 Early concept — needs stronger verified NEAR contract/API calls in code."
+		return "🧪 Early concept: add verified NEAR calls in code."
 	}
 }
 

@@ -24,7 +24,7 @@ import (
 func verifyNearSignature(userID, sigHex, tsStr, action string) error {
 	cleanID := strings.ToLower(strings.TrimSpace(userID))
 	if len(cleanID) != 64 {
-		return fmt.Errorf("a 64-character NEAR implicit account keypair is required — export & save your keys first")
+		return fmt.Errorf("64-char NEAR implicit account keypair required; export your key first")
 	}
 	pubKey, err := hex.DecodeString(cleanID)
 	if err != nil || len(pubKey) != ed25519.PublicKeySize {
@@ -32,7 +32,7 @@ func verifyNearSignature(userID, sigHex, tsStr, action string) error {
 	}
 	sigHex = strings.TrimSpace(sigHex)
 	if sigHex == "" || strings.TrimSpace(tsStr) == "" {
-		return fmt.Errorf("missing Ed25519 keypair signature — please upgrade & export your NEAR keys first")
+		return fmt.Errorf("missing Ed25519 signature; export your NEAR key first")
 	}
 	ts, err := strconv.ParseInt(strings.TrimSpace(tsStr), 10, 64)
 	if err != nil {
@@ -40,7 +40,7 @@ func verifyNearSignature(userID, sigHex, tsStr, action string) error {
 	}
 	now := time.Now().UTC().Unix()
 	if now-ts > 600 || ts-now > 600 {
-		return fmt.Errorf("signature expired — please try again")
+		return fmt.Errorf("signature expired; try again")
 	}
 	sig, err := hex.DecodeString(sigHex)
 	if err != nil || len(sig) != ed25519.SignatureSize {
@@ -48,7 +48,7 @@ func verifyNearSignature(userID, sigHex, tsStr, action string) error {
 	}
 	msg := fmt.Sprintf("nearstarter:%s:%s:%s", action, cleanID, strings.TrimSpace(tsStr))
 	if !ed25519.Verify(ed25519.PublicKey(pubKey), []byte(msg), sig) {
-		return fmt.Errorf("Ed25519 signature verification failed — make sure you are using your exported NEAR keypair")
+		return fmt.Errorf("signature check failed; use your exported NEAR keypair")
 	}
 	return nil
 }
@@ -90,7 +90,7 @@ func (a *API) handleCreateXChallenge(w http.ResponseWriter, r *http.Request) {
 	}
 	handle := xmedia.NormalizeXHandle(req.XHandle)
 	if handle == "" {
-		writeErr(w, http.StatusBadRequest, "please enter a valid X username (e.g. @yourhandle)")
+		writeErr(w, http.StatusBadRequest, "enter a valid X handle (e.g. @yourhandle)")
 		return
 	}
 
@@ -103,7 +103,7 @@ func (a *API) handleCreateXChallenge(w http.ResponseWriter, r *http.Request) {
 	if len(shortAcc) > 12 {
 		shortAcc = shortAcc[:6] + "..." + shortAcc[len(shortAcc)-4:]
 	}
-	intentText := fmt.Sprintf("Verifying my @nearstarter builder account (%s) — Code: %s", shortAcc, ch.Code)
+	intentText := fmt.Sprintf("Verifying @nearstarter builder (%s) | Code: %s", shortAcc, ch.Code)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"verification": ch,
 		"intentText":   intentText,
@@ -163,7 +163,7 @@ func (a *API) handleVerifyX(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !strings.Contains(strings.ToUpper(resolved.TweetText), strings.ToUpper(ch.Code)) {
-		writeErr(w, http.StatusBadRequest, fmt.Sprintf("verification code %s was not found in that X post — make sure the post includes %s", ch.Code, ch.Code))
+		writeErr(w, http.StatusBadRequest, fmt.Sprintf("code %s not found in X post; include %s", ch.Code, ch.Code))
 		return
 	}
 
@@ -195,7 +195,7 @@ func (a *API) verifyOrInlineConnectX(ctx context.Context, userID, requestedHandl
 		tweetAuthor = xmedia.ExtractXHandleFromURL(tweetURL)
 	}
 	if tweetAuthor == "" {
-		return "", nil, http.StatusBadRequest, "could not determine the X author of that video post — use a direct https://x.com/handle/status/... link"
+		return "", nil, http.StatusBadRequest, "could not read X post author; use https://x.com/handle/status/..."
 	}
 
 	// Case 1: User already has a verified X handle on their NEAR profile
@@ -251,7 +251,7 @@ func (a *API) handleClaimProject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !req.KeysExported {
-		writeErr(w, http.StatusBadRequest, "please export and save your NEAR keypair backup before claiming — keys are not stored on our server")
+		writeErr(w, http.StatusBadRequest, "export your NEAR keypair backup before claiming")
 		return
 	}
 	newVideoURL := strings.TrimSpace(req.NewVideoURL)
@@ -294,11 +294,11 @@ func (a *API) handleClaimProject(w http.ResponseWriter, r *http.Request) {
 	// Verify original hackathon video author matches the connected X account
 	origAuthor, origTweetID := a.resolveOriginalXAuthor(ctx, original)
 	if origAuthor != "" && !strings.EqualFold(origAuthor, verifiedHandle) {
-		writeErr(w, http.StatusForbidden, fmt.Sprintf("this video was posted by @%s on X — connect @%s to claim it", origAuthor, origAuthor))
+		writeErr(w, http.StatusForbidden, fmt.Sprintf("posted by @%s on X; connect @%s to claim", origAuthor, origAuthor))
 		return
 	}
 	if origTweetID != "" && origTweetID == newTweetID {
-		writeErr(w, http.StatusBadRequest, "please post a NEW X video link (different from your original hackathon post) to publish into NEAR Projects")
+		writeErr(w, http.StatusBadRequest, "post a NEW X video link (different from original) for NEAR Projects")
 		return
 	}
 
@@ -349,7 +349,7 @@ func (a *API) handleCreateNearProject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !req.KeysExported {
-		writeErr(w, http.StatusBadRequest, "please export and save your NEAR keypair backup first — keys are not stored on our server")
+		writeErr(w, http.StatusBadRequest, "export your NEAR keypair backup first")
 		return
 	}
 

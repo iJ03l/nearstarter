@@ -490,7 +490,7 @@ export function TikTokApp({ initialPinSlug = "" }: { initialPinSlug?: string }) 
               ? "↓ Marked Overrated!"
               : verdict === "correct"
                 ? "✓ Switched to AI Right"
-                : "✗ Disputed — pick ↑ or ↓";
+                : "✗ Disputed: pick ↑ or ↓";
         setXpPop({
           projectId: project.id,
           key: Date.now(),
@@ -500,7 +500,7 @@ export function TikTokApp({ initialPinSlug = "" }: { initialPinSlug?: string }) 
               : dirLabel,
         });
       } catch {
-        showToast("Could not save rating — check connection.");
+        showToast("Could not save rating. Check connection.");
       } finally {
         setVotingMap((m) => ({ ...m, [project.id]: false }));
       }
@@ -820,7 +820,7 @@ export function TikTokApp({ initialPinSlug = "" }: { initialPinSlug?: string }) 
               type="button"
               onClick={() => setActiveTab("tracks")}
               aria-label="Filter NEAR Tracks"
-              className="pointer-events-auto flex size-8 shrink-0 items-center justify-center rounded-full border border-white/15 bg-black/45 text-white backdrop-blur-md md:hidden"
+              className="pointer-events-auto flex size-9 shrink-0 items-center justify-center rounded-full border border-white/15 bg-black/45 text-white backdrop-blur-md md:hidden"
             >
               {selectedTrack === "all" ? (
                 <Compass className="size-4 text-[#58CC02]" strokeWidth={2.5} />
@@ -837,7 +837,7 @@ export function TikTokApp({ initialPinSlug = "" }: { initialPinSlug?: string }) 
                   setPinSlug("");
                   setActiveTab("community");
                 }}
-                className={`whitespace-nowrap rounded-full px-2.5 py-1 font-display text-[11.5px] font-bold transition sm:px-3.5 sm:py-1.5 sm:text-[13.5px] ${
+                className={`min-h-[30px] whitespace-nowrap rounded-full px-2.5 py-1 font-display text-[11.5px] font-bold transition sm:px-3.5 sm:py-1.5 sm:text-[13.5px] ${
                   activeTab === "community"
                     ? "bg-[#FFC800] text-[#291E00] shadow"
                     : "text-[#D0E0E9] hover:text-white"
@@ -851,7 +851,7 @@ export function TikTokApp({ initialPinSlug = "" }: { initialPinSlug?: string }) 
                   setPinSlug("");
                   setActiveTab("fyp");
                 }}
-                className={`whitespace-nowrap rounded-full px-2.5 py-1 font-display text-[11.5px] font-bold transition sm:px-3.5 sm:py-1.5 sm:text-[13.5px] ${
+                className={`min-h-[30px] whitespace-nowrap rounded-full px-2.5 py-1 font-display text-[11.5px] font-bold transition sm:px-3.5 sm:py-1.5 sm:text-[13.5px] ${
                   activeTab === "fyp"
                     ? "bg-[#58CC02] text-[#0B1C04] shadow"
                     : "text-[#D0E0E9] hover:text-white"
@@ -865,7 +865,7 @@ export function TikTokApp({ initialPinSlug = "" }: { initialPinSlug?: string }) 
                   setPinSlug("");
                   setActiveTab("near-projects");
                 }}
-                className={`whitespace-nowrap rounded-full px-2.5 py-1 font-display text-[11.5px] font-bold transition sm:px-3.5 sm:py-1.5 sm:text-[13.5px] ${
+                className={`min-h-[30px] whitespace-nowrap rounded-full px-2.5 py-1 font-display text-[11.5px] font-bold transition sm:px-3.5 sm:py-1.5 sm:text-[13.5px] ${
                   activeTab === "near-projects"
                     ? "bg-[#00EC97] text-[#062218] shadow"
                     : "text-[#D0E0E9] hover:text-white"
@@ -877,7 +877,7 @@ export function TikTokApp({ initialPinSlug = "" }: { initialPinSlug?: string }) 
                 <button
                   type="button"
                   onClick={() => setSelectedTrack("all")}
-                  className="inline-flex items-center gap-1 rounded-full bg-[#1CB0F6]/20 px-2 py-1 text-[10.5px] font-extrabold text-[#7AD9FF] hover:bg-[#1CB0F6]/35"
+                  className="inline-flex min-h-[28px] items-center gap-1 rounded-full bg-[#1CB0F6]/20 px-2 py-1 text-[10.5px] font-extrabold text-[#7AD9FF] hover:bg-[#1CB0F6]/35"
                   title="Clear track filter"
                 >
                   <span>{trackBySlug.get(selectedTrack)?.emoji}</span>
@@ -891,7 +891,7 @@ export function TikTokApp({ initialPinSlug = "" }: { initialPinSlug?: string }) 
               type="button"
               onClick={() => setSearchOpen(true)}
               aria-label="Search projects"
-              className="pointer-events-auto flex size-8 shrink-0 items-center justify-center rounded-full border border-white/15 bg-black/45 text-white backdrop-blur-md md:hidden"
+              className="pointer-events-auto flex size-9 shrink-0 items-center justify-center rounded-full border border-white/15 bg-black/45 text-white backdrop-blur-md md:hidden"
             >
               <Search className="size-4 text-[#58CC02]" strokeWidth={2.6} />
             </button>
@@ -931,15 +931,15 @@ export function TikTokApp({ initialPinSlug = "" }: { initialPinSlug?: string }) 
               <button
                 type="button"
                 onClick={() => setClaimModal({ open: true, mode: "new", project: null })}
-                className="pointer-events-auto inline-flex items-center gap-1 whitespace-nowrap rounded-full border-2 border-[#00EC97] bg-[#00EC97]/20 px-3 py-1 font-display text-[11.5px] font-bold text-[#00EC97] shadow-lg backdrop-blur-md transition hover:bg-[#00EC97] hover:text-[#062218]"
+                className="pointer-events-auto inline-flex min-h-[34px] items-center gap-1 whitespace-nowrap rounded-full border-2 border-[#00EC97] bg-[#00EC97]/20 px-3 py-1 font-display text-[11.5px] font-bold text-[#00EC97] shadow-lg backdrop-blur-md transition hover:bg-[#00EC97] hover:text-[#062218]"
               >
                 <Plus className="size-3.5" strokeWidth={3} />
-                <span>Claim / Launch</span>
+                <span>Claim / Add</span>
               </button>
             )}
             <div
-              title="Live visitors (active in last 3 mins) and all-time unique visitors on nearstarter"
-              className="pointer-events-auto inline-flex items-center gap-2 whitespace-nowrap rounded-full border border-white/15 bg-black/60 px-2.5 py-0.5 text-[10.5px] font-extrabold text-[#D0E0E9] shadow-lg backdrop-blur-md sm:border-2 sm:border-[#2A3E49] sm:bg-[#0E171D]/88 sm:px-3 sm:py-1 sm:text-[11.5px]"
+              title="Live & all-time unique visitors"
+              className="pointer-events-auto inline-flex min-h-[30px] items-center gap-2 whitespace-nowrap rounded-full border border-white/15 bg-black/60 px-2.5 py-0.5 text-[10.5px] font-extrabold text-[#D0E0E9] shadow-lg backdrop-blur-md sm:border-2 sm:border-[#2A3E49] sm:bg-[#0E171D]/88 sm:px-3 sm:py-1 sm:text-[11.5px]"
             >
               <span className="inline-flex items-center gap-1.5 text-[#89E219]">
                 <span className="relative flex size-2">
@@ -947,7 +947,7 @@ export function TikTokApp({ initialPinSlug = "" }: { initialPinSlug?: string }) 
                   <span className="relative inline-flex size-2 rounded-full bg-[#58CC02]" />
                 </span>
                 <span className="tabular-nums text-white">
-                  {visitors ? visitors.currentVisitors.toLocaleString() : "—"}
+                  {visitors ? visitors.currentVisitors.toLocaleString() : "-"}
                 </span>
                 <span>online</span>
               </span>
@@ -955,7 +955,7 @@ export function TikTokApp({ initialPinSlug = "" }: { initialPinSlug?: string }) 
               <span className="inline-flex items-center gap-1 text-[#9EB3BF]">
                 <Eye className="size-3 text-[#1CB0F6]" />
                 <span className="tabular-nums text-white">
-                  {visitors ? visitors.allTimeVisitors.toLocaleString() : "—"}
+                  {visitors ? visitors.allTimeVisitors.toLocaleString() : "-"}
                 </span>
                 <span className={drawer === "none" ? "hidden lg:inline" : ""}>all-time</span>
                 <span className={drawer === "none" ? "lg:hidden" : "hidden"}>total</span>
@@ -973,24 +973,24 @@ export function TikTokApp({ initialPinSlug = "" }: { initialPinSlug?: string }) 
                 <div>
                   <p className="font-display text-[22px] font-bold text-white">
                     {activeTab === "community"
-                      ? "Loading Community picks..."
+                      ? "Loading Community..."
                       : activeTab === "near-projects"
                         ? "Loading NEAR Projects..."
                         : "Loading demos..."}
                   </p>
                   <p className="mt-1 text-[13px] font-semibold text-[#9EB3BF]">
                     {activeTab === "community"
-                      ? "Top ships backed & rated by real people"
+                      ? "Top picks ranked by users"
                       : activeTab === "near-projects"
-                        ? "Live builder ship updates & new projects across NEAR and beyond"
-                        : `${totalProjects.toLocaleString()} builder demos to watch, rate & back`}
+                        ? "Builder updates & new projects"
+                        : `${totalProjects.toLocaleString()} demos`}
                   </p>
                 </div>
               </div>
             ) : feedError ? (
               <div className="flex h-full w-full flex-col items-center justify-center gap-4 px-6 text-center">
                 <p className="font-display text-[20px] font-bold text-[#FF4B4B]">
-                  Couldn&apos;t load the feed
+                  Could not load feed
                 </p>
                 <p className="max-w-sm text-[13px] font-semibold text-[#9EB3BF]">{feedError}</p>
                 <button
@@ -1006,17 +1006,17 @@ export function TikTokApp({ initialPinSlug = "" }: { initialPinSlug?: string }) 
                 <NearstarterMascot size={64} mood="happy" />
                 <p className="font-display text-[22px] font-bold text-white">
                   {activeTab === "community"
-                    ? "No community-ranked ships yet"
+                    ? "No picks yet"
                     : activeTab === "near-projects"
-                      ? "Be the first in NEAR Projects!"
-                      : "No projects match this track"}
+                      ? "Post the first project"
+                      : "No projects here"}
                 </p>
                 <p className="max-w-md text-[13px] font-semibold text-[#9EB3BF]">
                   {activeTab === "community"
-                    ? "Watch demos in For You, rate ✓ Right or ✗ Wrong, message builders, or back tokens — top community picks rank here."
+                    ? "Rate demos or back tokens in For You to rank picks here."
                     : activeTab === "near-projects"
-                      ? "Claim your project by connecting your X account and dropping a new X video link — or add any NEAR or outside-NEAR project."
-                      : "Try switching back to All Tracks."}
+                      ? "Claim a video with your 𝕏 account or add a project."
+                      : "Switch back to All Tracks."}
                 </p>
                 {activeTab === "near-projects" ? (
                   <div className="flex flex-wrap items-center justify-center gap-2.5">
@@ -1026,7 +1026,7 @@ export function TikTokApp({ initialPinSlug = "" }: { initialPinSlug?: string }) 
                       className="btn-duo btn-duo-green h-11 gap-1.5 px-5 text-[13.5px]"
                     >
                       <Rocket className="size-4" />
-                      <span>Claim Hackathon Video</span>
+                      <span>Claim Video</span>
                     </button>
                     <button
                       type="button"
@@ -1034,7 +1034,7 @@ export function TikTokApp({ initialPinSlug = "" }: { initialPinSlug?: string }) 
                       className="btn-duo btn-duo-blue h-11 gap-1.5 px-5 text-[13.5px]"
                     >
                       <Plus className="size-4" />
-                      <span>Start New NEAR Project</span>
+                      <span>Add Project</span>
                     </button>
                   </div>
                 ) : (
@@ -1046,7 +1046,7 @@ export function TikTokApp({ initialPinSlug = "" }: { initialPinSlug?: string }) 
                     }}
                     className="btn-duo btn-duo-green h-11 px-6 text-[14px]"
                   >
-                    Explore For You
+                    For You
                   </button>
                 )}
               </div>
@@ -1055,7 +1055,7 @@ export function TikTokApp({ initialPinSlug = "" }: { initialPinSlug?: string }) 
                 {/* EXACT TIKTOK VERTICAL FULL-VIEWPORT SNAP CONTAINER */}
                 <div
                   ref={scrollRef}
-                  className="no-scrollbar h-full w-full snap-y snap-mandatory overflow-y-scroll scroll-smooth"
+                  className="no-scrollbar touch-pan-y h-full w-full snap-y snap-mandatory overflow-y-scroll scroll-smooth"
                 >
                   {showBrandCard && (
                     <div

@@ -369,7 +369,7 @@ export function ProfileView({
                   )}
                 </div>
                 <p className="mt-0.5 text-[11.5px] font-semibold text-[#6C8493]">
-                  Keys are generated locally and NEVER stored on our server — export &amp; save before claiming videos.
+                  Browser-only self-custody. Export a backup before claiming.
                 </p>
                 {publicKey && (
                   <p className="font-mono-code mt-1 truncate text-[10.5px] text-[#5F7886]">
@@ -383,16 +383,16 @@ export function ProfileView({
                   <button
                     type="button"
                     onClick={() => void handleUpgradeKeypair()}
-                    className="btn-duo btn-duo-yellow h-9 gap-1.5 px-3 text-[12px]"
+                    className="btn-duo btn-duo-yellow h-10 gap-1.5 px-3 text-[12px]"
                   >
                     <KeyRound className="size-3.5" />
-                    <span>Generate Real Keypair</span>
+                    <span>Generate Keypair</span>
                   </button>
                 )}
                 <button
                   type="button"
                   onClick={handleDownloadBackup}
-                  className="inline-flex h-9 items-center gap-1.5 rounded-xl border-2 border-[#FFC800]/50 bg-[#FFC800]/10 px-3 text-[12px] font-extrabold text-[#FFD94A] transition hover:border-[#FFC800] hover:bg-[#FFC800]/20"
+                  className="inline-flex h-10 items-center gap-1.5 rounded-xl border-2 border-[#FFC800]/50 bg-[#FFC800]/10 px-3 text-[12px] font-extrabold text-[#FFD94A] transition hover:border-[#FFC800] hover:bg-[#FFC800]/20"
                   title="Download your key backup file"
                 >
                   <Download className="size-3.5" />
@@ -401,7 +401,7 @@ export function ProfileView({
                 <button
                   type="button"
                   onClick={() => setShowImport(!showImport)}
-                  className="inline-flex h-9 items-center gap-1.5 rounded-xl border-2 border-[#2A3E49] bg-[#0E171D] px-3 text-[12px] font-extrabold text-[#9EB3BF] transition hover:border-[#1CB0F6] hover:text-white"
+                  className="inline-flex h-10 items-center gap-1.5 rounded-xl border-2 border-[#2A3E49] bg-[#0E171D] px-3 text-[12px] font-extrabold text-[#9EB3BF] transition hover:border-[#1CB0F6] hover:text-white"
                 >
                   <Upload className="size-3.5" />
                   <span>Import</span>
@@ -414,7 +414,7 @@ export function ProfileView({
             {showImport && (
               <form onSubmit={handleImportSubmit} className="mt-3 space-y-2 rounded-2xl border-2 border-[#2A3E49] bg-[#0E171D] p-3">
                 <p className="text-[11px] font-bold text-[#A5BAC6]">
-                  Paste your exported Nearstarter backup JSON, <code className="text-[#7AD9FF]">ed25519:...</code> private key, or 64-char hex account:
+                  Paste backup JSON or <code className="text-[#7AD9FF]">ed25519:...</code> key:
                 </p>
                 <textarea
                   value={importInput}
@@ -439,25 +439,25 @@ export function ProfileView({
                       setShowImport(false);
                       setImportErr("");
                     }}
-                    className="h-8 rounded-xl border border-[#2A3E49] px-3 text-[11.5px] font-bold text-[#7A919E]"
+                    className="h-9 rounded-xl border border-[#2A3E49] px-3 text-[11.5px] font-bold text-[#7A919E]"
                   >
                     Cancel
                   </button>
                   <button
                     type="submit"
-                    className="btn-duo btn-duo-blue h-8 px-4 text-[11.5px]"
+                    className="btn-duo btn-duo-blue h-9 px-4 text-[11.5px]"
                   >
-                    Restore Account
+                    Restore
                   </button>
                 </div>
               </form>
             )}
 
-            {/* Self-Custody + Zero Gas Notice */}
+            {/* Self-Custody Notice */}
             <div className="mt-3 flex items-start gap-2 rounded-xl border border-[#FFC800]/25 bg-[#FFC800]/8 p-2.5">
               <ShieldAlert className="mt-0.5 size-4 shrink-0 text-[#FFC800]" />
               <p className="text-[11px] font-semibold leading-relaxed text-[#A5BAC6]">
-                <strong className="text-white">Self-Custody &amp; Zero Gas:</strong> Your Ed25519 private key is AES-GCM encrypted at rest in your browser (non-extractable device key), is never copied to the clipboard, and is <strong className="text-[#FFC800]">never stored on our servers</strong>. Your key lives only in this browser — if you clear your browser data or site storage, it will be deleted. Download &amp; save your key file before claiming videos or launching on NEAR Projects.
+                <strong className="text-white">Self-Custody:</strong> Your Ed25519 key stays encrypted in this browser and is never uploaded. Clearing browser storage deletes it.
               </p>
             </div>
           </div>
@@ -468,12 +468,12 @@ export function ProfileView({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h2 className="font-display text-[19px] font-bold text-white">
-                Your Claimed &amp; Launched NEAR Projects ({owned.length})
+                Your Projects ({owned.length})
               </h2>
               <p className="text-[12px] font-semibold text-[#9EB3BF]">
                 {profile?.xHandle
-                  ? `Verified on 𝕏 as @${profile.xHandle}`
-                  : "Connect the 𝕏 account you posted with to claim videos or start a new NEAR project."}
+                  ? `Verified 𝕏 @${profile.xHandle}`
+                  : "Verify 𝕏 to claim videos or add a project."}
               </p>
             </div>
             {onOpenClaimModal && (
@@ -481,15 +481,15 @@ export function ProfileView({
                 <button
                   type="button"
                   onClick={() => onOpenClaimModal("claim")}
-                  className="btn-duo btn-duo-green h-9 gap-1.5 px-3 text-[12px]"
+                  className="btn-duo btn-duo-green h-10 gap-1.5 px-3 text-[12px]"
                 >
                   <Rocket className="size-3.5" />
-                  <span>Claim Video</span>
+                  <span>Claim</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => onOpenClaimModal("new")}
-                  className="inline-flex h-9 items-center gap-1.5 rounded-xl border-2 border-[#00EC97]/45 bg-[#00EC97]/10 px-3 text-[12px] font-extrabold text-[#00EC97] transition hover:bg-[#00EC97]/20"
+                  className="inline-flex h-10 items-center gap-1.5 rounded-xl border-2 border-[#00EC97]/45 bg-[#00EC97]/10 px-3 text-[12px] font-extrabold text-[#00EC97] transition hover:bg-[#00EC97]/20"
                 >
                   <span>+ New Project</span>
                 </button>
@@ -499,7 +499,7 @@ export function ProfileView({
 
           {owned.length === 0 ? (
             <p className="mt-3 text-[13px] font-semibold text-[#9EB3BF]">
-              No claimed or launched NEAR projects yet. Export your keys, verify your 𝕏 handle, and publish a new 𝕏 video link!
+              No projects yet. Claim a video or add one above.
             </p>
           ) : (
             <div className="mt-3 space-y-2">
@@ -540,9 +540,9 @@ export function ProfileView({
                       <button
                         type="button"
                         onClick={() => onPostVideoForProject(p)}
-                        className="inline-flex h-8 items-center gap-1 rounded-xl border border-[#00EC97]/50 bg-[#00EC97]/15 px-2.5 text-[11px] font-extrabold text-[#00EC97] transition hover:bg-[#00EC97] hover:text-[#062218]"
+                        className="inline-flex h-9 items-center gap-1 rounded-xl border border-[#00EC97]/50 bg-[#00EC97]/15 px-2.5 text-[11px] font-extrabold text-[#00EC97] transition hover:bg-[#00EC97] hover:text-[#062218]"
                       >
-                        <span>+ Post Video</span>
+                        <span>+ Video</span>
                       </button>
                     )}
                     {p.tokenAccount ? (
@@ -550,7 +550,7 @@ export function ProfileView({
                         href={`https://nearly.trade/${encodeURIComponent(p.tokenAccount)}`}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="inline-flex h-8 items-center gap-1 rounded-xl border border-[#FFC800]/50 bg-[#FFC800]/15 px-2.5 text-[11px] font-black text-[#FFD94A] transition hover:bg-[#FFC800] hover:text-[#291E00]"
+                        className="inline-flex h-9 items-center gap-1 rounded-xl border border-[#FFC800]/50 bg-[#FFC800]/15 px-2.5 text-[11px] font-black text-[#FFD94A] transition hover:bg-[#FFC800] hover:text-[#291E00]"
                       >
                         <span>${p.tokenSymbol || p.tokenAccount.split(".")[0].toUpperCase()}</span>
                       </a>
@@ -558,16 +558,16 @@ export function ProfileView({
                       <button
                         type="button"
                         onClick={() => onLaunchTokenForProject(p)}
-                        className="inline-flex h-8 items-center gap-1 rounded-xl border border-[#FFC800]/50 bg-[#FFC800]/15 px-2.5 text-[11px] font-extrabold text-[#FFD94A] transition hover:bg-[#FFC800] hover:text-[#291E00]"
+                        className="inline-flex h-9 items-center gap-1 rounded-xl border border-[#FFC800]/50 bg-[#FFC800]/15 px-2.5 text-[11px] font-extrabold text-[#FFD94A] transition hover:bg-[#FFC800] hover:text-[#291E00]"
                       >
-                        <span>🪙 Launch Token</span>
+                        <span>🪙 Token</span>
                       </button>
                     ) : null}
                     <button
                       type="button"
                       onClick={() => onJumpToProject(p)}
                       aria-label={`Watch ${p.name}`}
-                      className="flex size-8 items-center justify-center rounded-xl border border-[#2A3E49] text-[#00EC97] hover:border-[#00EC97]"
+                      className="flex size-9 items-center justify-center rounded-xl border border-[#2A3E49] text-[#00EC97] hover:border-[#00EC97]"
                     >
                       <Play className="size-3.5" />
                     </button>
@@ -582,15 +582,15 @@ export function ProfileView({
         <div className="rounded-3xl border-2 border-[#2A3E49] bg-[#131F24] p-5">
           <div className="flex items-center justify-between gap-2">
             <h2 className="flex items-center gap-2 font-display text-[19px] font-bold text-white">
-              <Zap className="size-5 text-[#58CC02]" /> Backed Projects &amp; Receipts ({backed.length})
+              <Zap className="size-5 text-[#58CC02]" /> Backed ({backed.length})
             </h2>
             <span className="text-[11px] font-extrabold uppercase tracking-wider text-[#FFC800]">
-              On-Chain NEAR Swaps
+              NEAR Swaps
             </span>
           </div>
           {backed.length === 0 ? (
             <p className="mt-3 text-[13px] font-semibold text-[#9EB3BF]">
-              No on-chain backs yet — tap <strong className="text-[#89E219]">Back 0.1 Ⓝ</strong> or any <strong className="text-[#FFC800]">$SYMBOL</strong> pill on the feed to back a builder early!
+              No backs yet. Tap <strong className="text-[#89E219]">Back 0.1 Ⓝ</strong> on any demo to back early.
             </p>
           ) : (
             <div className="mt-3 space-y-2">

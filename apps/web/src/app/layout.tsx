@@ -3,9 +3,9 @@ import "./globals.css";
 
 export const metadata: Metadata = {
   metadataBase: new URL("https://nearstarter.online"),
-  title: "nearstarter — Proof-of-Ship Crypto Social · Watch Builders Ship & Back Early",
+  title: "nearstarter | Proof-of-Ship Crypto Social",
   description:
-    "The TikTok-native social feed for crypto builders and early scouts. Watch real 𝕏 build demos, challenge AI scores, back projects in 1 tap, and launch tokens on NEAR.",
+    "Watch real 𝕏 build demos, rate AI scores, back builders in 1 tap, and launch tokens on NEAR.",
   referrer: "no-referrer",
   icons: {
     icon: [
@@ -19,23 +19,23 @@ export const metadata: Metadata = {
     type: "website",
     url: "https://nearstarter.online",
     siteName: "nearstarter",
-    title: "nearstarter — Watch Builders Ship. Back Them Early.",
+    title: "nearstarter | Watch Builders Ship. Back Early.",
     description:
-      "Scroll real crypto demos from 𝕏 like TikTok, rate & challenge AI scores, back builders with 1 tap, and launch tokens directly on NEAR.",
+      "Scroll live crypto demos, challenge AI verdicts, back builders in 1 tap, and launch NEAR tokens.",
     images: [
       {
         url: "/og-card.png",
         width: 1200,
         height: 630,
-        alt: "nearstarter — Proof-of-Ship Crypto Social on NEAR",
+        alt: "nearstarter | Proof-of-Ship Crypto Social on NEAR",
       },
     ],
   },
   twitter: {
     card: "summary_large_image",
-    title: "nearstarter — Watch Builders Ship. Back Them Early.",
+    title: "nearstarter | Watch Builders Ship. Back Early.",
     description:
-      "The TikTok-native crypto social feed: watch real build demos, earn Early Scout clout, and back or launch builder tokens directly on NEAR.",
+      "Watch live crypto demos, challenge AI scores, and back or launch builder tokens on NEAR.",
     images: ["/og-card.png"],
   },
 };

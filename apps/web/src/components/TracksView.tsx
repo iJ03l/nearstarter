@@ -29,23 +29,23 @@ export function TracksView({
         {/* Header */}
         <div className="rounded-3xl border-2 border-[#2A3E49] bg-[#131F24] p-5 sm:p-6">
           <div className="inline-flex items-center gap-1.5 rounded-full bg-[#58CC02]/15 px-3 py-1 text-[11px] font-black uppercase tracking-[0.12em] text-[#58CC02]">
-            <Compass className="size-3.5" /> Official NEAR Hackathon Tracks & Criteria
+            <Compass className="size-3.5" /> NEAR Hackathon Tracks
           </div>
           <h1 className="mt-2 font-display text-[28px] font-bold text-white sm:text-[34px]">
-            13 NEAR Hackathon Tracks · $250,000 Pool
+            13 Tracks · $250,000 Pool
           </h1>
-          <p className="mt-1 text-[13.5px] font-semibold text-[#9EB3BF]">
-            Official track assignments are synced from nearhackathon.com (including multi-track entries), and every demo is scored against these NEAR Hackathon criteria.
+          <p className="mt-1 text-[13px] font-semibold text-[#9EB3BF]">
+            Synced from nearhackathon.com. Demos are scored against track criteria.
           </p>
 
           {/* Grand Prize Banner */}
           <div className="mt-4 rounded-2xl border-2 border-[#FFC800]/45 bg-[#FFC800]/10 p-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="inline-flex items-center gap-1.5 font-display text-[18px] font-bold text-[#FFC800]">
-                <Trophy className="size-5" /> Grand Prize — $55,000 (NEAR Protocol)
+                <Trophy className="size-5" /> Grand Prize: $55,000
               </span>
               <span className="text-[11px] font-extrabold uppercase tracking-wider text-[#FFE27A]">
-                Auto-considered for every ship
+                All entries eligible
               </span>
             </div>
             <div className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-3">

@@ -40,8 +40,14 @@ export function SearchOverlay({ tracks, onClose, onSelectProject }: SearchOverla
   }, [query]);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center bg-black/70 p-4 pt-12 backdrop-blur-sm">
-      <div className="flex max-h-[80dvh] w-full max-w-[620px] flex-col overflow-hidden rounded-3xl border-2 border-[#2A3E49] bg-[#131F24] shadow-2xl">
+    <div
+      className="fixed inset-0 z-50 flex items-start justify-center bg-black/70 p-4 pt-12 backdrop-blur-sm"
+      onClick={onClose}
+    >
+      <div
+        className="flex max-h-[80dvh] w-full max-w-[620px] flex-col overflow-hidden rounded-3xl border-2 border-[#2A3E49] bg-[#131F24] shadow-2xl overscroll-contain"
+        onClick={(e) => e.stopPropagation()}
+      >
         {/* Search Input Header */}
         <div className="flex items-center gap-2.5 border-b-2 border-[#20323C] px-4 py-3">
           <Search className="size-5 shrink-0 text-[#58CC02]" strokeWidth={2.6} />
@@ -50,13 +56,13 @@ export function SearchOverlay({ tracks, onClose, onSelectProject }: SearchOverla
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search 2,465+ crypto ships, builders, $TOKENS, repos..."
+            placeholder="Search ships, $TOKENS, builders..."
             className="min-w-0 flex-1 bg-transparent text-[15px] font-bold text-white placeholder:text-[#6F8795] focus:outline-none"
           />
           <button
             type="button"
             onClick={onClose}
-            className="flex size-8 items-center justify-center rounded-xl bg-[#1A2A32] text-[#9EB3BF] hover:text-white"
+            className="flex size-9 items-center justify-center rounded-xl bg-[#1A2A32] text-[#9EB3BF] hover:text-white"
             aria-label="Close search"
           >
             <X className="size-4" />
@@ -65,7 +71,7 @@ export function SearchOverlay({ tracks, onClose, onSelectProject }: SearchOverla
 
         {/* Status Bar */}
         <div className="border-b border-[#20323C] bg-[#0E171D] px-4 py-2 text-[11.5px] font-extrabold text-[#9EB3BF]">
-          {loading ? "Searching crypto ships..." : `${total.toLocaleString()} ships & builder updates`}
+          {loading ? "Searching..." : `${total.toLocaleString()} projects`}
         </div>
 
         {/* Results */}

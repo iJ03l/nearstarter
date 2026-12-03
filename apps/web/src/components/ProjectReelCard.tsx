@@ -262,7 +262,7 @@ export function ProjectReelCard({
                   e.stopPropagation();
                   onClaimProject(project);
                 }}
-                className="pointer-events-auto inline-flex items-center gap-1 rounded-full border border-white/25 bg-black/55 px-2 py-0.5 text-[9.5px] font-black uppercase tracking-wide text-[#00EC97] backdrop-blur-md transition hover:border-[#00EC97] hover:bg-[#00EC97]/20"
+                className="pointer-events-auto inline-flex min-h-[28px] items-center gap-1 rounded-full border border-white/25 bg-black/55 px-2.5 py-1 text-[10px] font-black uppercase tracking-wide text-[#00EC97] backdrop-blur-md transition hover:border-[#00EC97] hover:bg-[#00EC97]/20"
               >
                 <Rocket className="size-2.5" /> Claim
               </button>
@@ -274,7 +274,7 @@ export function ProjectReelCard({
                   e.stopPropagation();
                   onOpenToken(project);
                 }}
-                className="pointer-events-auto inline-flex items-center gap-1 rounded-full border border-[#FFC800]/65 bg-[#FFC800]/20 px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wide text-[#FFD94A] shadow backdrop-blur-md transition hover:bg-[#FFC800] hover:text-[#291E00]"
+                className="pointer-events-auto inline-flex min-h-[28px] items-center gap-1 rounded-full border border-[#FFC800]/65 bg-[#FFC800]/20 px-2.5 py-1 text-[10px] font-black uppercase tracking-wide text-[#FFD94A] shadow backdrop-blur-md transition hover:bg-[#FFC800] hover:text-[#291E00]"
               >
                 <Coins className="size-2.5" /> $
                 {project.tokenSymbol || project.tokenAccount.split(".")[0].toUpperCase()}
@@ -288,15 +288,15 @@ export function ProjectReelCard({
                   e.stopPropagation();
                   onQuickBack(project);
                 }}
-                title="1-tap instant buy (0.1 NEAR) via Rhea DCL"
-                className="pointer-events-auto inline-flex items-center gap-1 rounded-full border border-[#58CC02]/75 bg-[#58CC02]/25 px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wide text-[#9EFF4A] shadow backdrop-blur-md transition hover:bg-[#58CC02] hover:text-[#0B1C04] disabled:opacity-55"
+                title="Instant 0.1 NEAR buy"
+                className="pointer-events-auto inline-flex min-h-[28px] items-center gap-1 rounded-full border border-[#58CC02]/75 bg-[#58CC02]/25 px-2.5 py-1 text-[10px] font-black uppercase tracking-wide text-[#9EFF4A] shadow backdrop-blur-md transition hover:bg-[#58CC02] hover:text-[#0B1C04] disabled:opacity-55"
               >
                 {backing ? (
                   <Loader2 className="size-2.5 animate-spin" />
                 ) : (
                   <Zap className="size-2.5 fill-current" />
                 )}
-                <span>{backing ? "Backing..." : "Back 0.1 Ⓝ"}</span>
+                <span>{backing ? "Buying..." : "Back 0.1 Ⓝ"}</span>
               </button>
             )}
             {onClaimProject &&
@@ -310,9 +310,9 @@ export function ProjectReelCard({
                       e.stopPropagation();
                       onClaimProject(project);
                     }}
-                    className="pointer-events-auto inline-flex items-center gap-1 rounded-full border border-[#00EC97]/60 bg-[#00EC97]/20 px-2 py-0.5 text-[9.5px] font-black uppercase tracking-wide text-white backdrop-blur-md transition hover:bg-[#00EC97] hover:text-[#062218]"
+                    className="pointer-events-auto inline-flex min-h-[28px] items-center gap-1 rounded-full border border-[#00EC97]/60 bg-[#00EC97]/20 px-2.5 py-1 text-[10px] font-black uppercase tracking-wide text-white backdrop-blur-md transition hover:bg-[#00EC97] hover:text-[#062218]"
                   >
-                    <Plus className="size-2.5" strokeWidth={3} /> Post Video
+                    <Plus className="size-2.5" strokeWidth={3} /> Video
                   </button>
                   {!project.tokenAccount && onLaunchToken && (
                     <button
@@ -321,9 +321,9 @@ export function ProjectReelCard({
                         e.stopPropagation();
                         onLaunchToken(project);
                       }}
-                      className="pointer-events-auto inline-flex items-center gap-1 rounded-full border border-[#FFC800]/60 bg-[#FFC800]/20 px-2 py-0.5 text-[9.5px] font-black uppercase tracking-wide text-[#FFD94A] backdrop-blur-md transition hover:bg-[#FFC800] hover:text-[#291E00]"
+                      className="pointer-events-auto inline-flex min-h-[28px] items-center gap-1 rounded-full border border-[#FFC800]/60 bg-[#FFC800]/20 px-2.5 py-1 text-[10px] font-black uppercase tracking-wide text-[#FFD94A] backdrop-blur-md transition hover:bg-[#FFC800] hover:text-[#291E00]"
                     >
-                      <Coins className="size-2.5" /> Launch Token
+                      <Coins className="size-2.5" /> Token
                     </button>
                   )}
                 </>
