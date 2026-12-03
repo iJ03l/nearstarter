@@ -3,9 +3,9 @@ import "./globals.css";
 
 export const metadata: Metadata = {
   metadataBase: new URL("https://nearstarter.online"),
-  title: "nearstarter — Judge the AI Judge: Right or Wrong?",
+  title: "nearstarter — Proof-of-Ship Crypto Social · Watch Builders Ship & Back Early",
   description:
-    "Scroll 2,465 NEAR Hackathon demos like TikTok. Check each AI score and vote on whether the AI got it Right or Wrong.",
+    "The TikTok-native social feed for crypto builders and early scouts. Watch real 𝕏 build demos, challenge AI scores, back projects in 1 tap, and launch tokens on NEAR.",
   referrer: "no-referrer",
   icons: {
     icon: [
@@ -19,23 +19,23 @@ export const metadata: Metadata = {
     type: "website",
     url: "https://nearstarter.online",
     siteName: "nearstarter",
-    title: "nearstarter — Judge the AI Judge: Right or Wrong?",
+    title: "nearstarter — Watch Builders Ship. Back Them Early.",
     description:
-      "Scroll 2,465 NEAR Hackathon demos like TikTok. Check each AI score and vote on whether the AI got it Right or Wrong.",
+      "Scroll real crypto demos from 𝕏 like TikTok, rate & challenge AI scores, back builders with 1 tap, and launch tokens directly on NEAR.",
     images: [
       {
         url: "/og-card.png",
         width: 1200,
         height: 630,
-        alt: "nearstarter — Scroll NEAR Hackathon demos and judge whether the AI is Right or Wrong",
+        alt: "nearstarter — Proof-of-Ship Crypto Social on NEAR",
       },
     ],
   },
   twitter: {
     card: "summary_large_image",
-    title: "nearstarter — Judge the AI Judge: Right or Wrong?",
+    title: "nearstarter — Watch Builders Ship. Back Them Early.",
     description:
-      "Watch 2,465 NEAR Hackathon demos like TikTok and vote on whether the AI got each project Right or Wrong.",
+      "The TikTok-native crypto social feed: watch real build demos, earn Early Scout clout, and back or launch builder tokens directly on NEAR.",
     images: ["/og-card.png"],
   },
 };

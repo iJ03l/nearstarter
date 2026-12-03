@@ -21,6 +21,8 @@ export interface ServerProjectResponse {
     humanCorrectCount?: number;
     humanIncorrectCount?: number;
     commentsCount?: number;
+    tokenAccount?: string;
+    tokenSymbol?: string;
     team?: Array<{ name?: string; isOwner?: boolean }>;
     aiJudgement?: {
       overallScore?: number;

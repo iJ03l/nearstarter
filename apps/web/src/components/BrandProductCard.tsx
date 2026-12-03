@@ -9,7 +9,6 @@ import {
   Sparkles,
   Play,
   Scale,
-  CheckCircle2,
   Users,
   Coins,
   ExternalLink,
@@ -117,19 +116,21 @@ export function BrandProductCard({
               </div>
               <span className="mt-1 inline-flex items-center gap-1 rounded-full border border-[#58CC02]/35 bg-[#58CC02]/12 px-2 py-0.5 text-[9.5px] font-extrabold uppercase tracking-[0.11em] text-[#89E219] sm:px-2.5 sm:text-[10px]">
                 <Sparkles className="size-2.5 text-[#FFC800]" />
-                NEAR Hackathon · {totalProjects.toLocaleString()} Ships
+                Proof-of-Ship Social · {totalProjects.toLocaleString()} Ships
               </span>
             </div>
           </div>
 
           {/* Crisp Product Headline */}
           <h1 className="mt-2.5 font-display text-[23px] font-bold leading-[1.08] tracking-[-0.02em] text-white sm:mt-4 sm:text-[30px]">
-            Judge the <span className="text-[#58CC02]">AI Judge.</span>
+            Watch Builders Ship.{" "}
+            <span className="text-[#58CC02]">Back Them Early.</span>
           </h1>
           <p className="mt-1 text-[12px] font-semibold leading-snug text-[#A5BAC6] sm:mt-1.5 sm:text-[13.5px] sm:leading-relaxed">
-            Watch NEAR Hackathon demos like TikTok. Check each project&apos;s AI score and decide if
-            the AI got it <strong className="text-[#89E219]">Right</strong> or{" "}
-            <strong className="text-[#FF7A7A]">Wrong</strong>.
+            Scroll real 𝕏 demos like TikTok. Challenge AI verdicts{" "}
+            <strong className="text-[#89E219]">Right</strong> or{" "}
+            <strong className="text-[#FF7A7A]">Wrong</strong>, back builders in 1 tap, or launch
+            your own token on NEAR.
           </p>
 
           {/* 3 Visual Product Pillars */}
@@ -137,28 +138,28 @@ export function BrandProductCard({
             <div className="rounded-2xl border-2 border-[#20323C] bg-[#131F24]/90 p-2 sm:p-2.5">
               <Play className="size-3.5 text-[#58CC02] sm:size-4" strokeWidth={2.8} />
               <p className="mt-1 text-[11px] font-extrabold text-white sm:text-[12px]">
-                Watch Demos
+                Watch Ships
               </p>
               <p className="text-[9.5px] font-semibold text-[#879EA9] sm:text-[10.5px]">
-                Playable 𝕏 reels
+                Live 𝕏 build reels
+              </p>
+            </div>
+            <div className="rounded-2xl border-2 border-[#20323C] bg-[#131F24]/90 p-2 sm:p-2.5">
+              <Coins className="size-3.5 text-[#FFC800] sm:size-4" strokeWidth={2.6} />
+              <p className="mt-1 text-[11px] font-extrabold text-white sm:text-[12px]">
+                1-Tap Back
+              </p>
+              <p className="text-[9.5px] font-semibold text-[#879EA9] sm:text-[10.5px]">
+                Trade &amp; launch tokens
               </p>
             </div>
             <div className="rounded-2xl border-2 border-[#20323C] bg-[#131F24]/90 p-2 sm:p-2.5">
               <Scale className="size-3.5 text-[#1CB0F6] sm:size-4" strokeWidth={2.6} />
               <p className="mt-1 text-[11px] font-extrabold text-white sm:text-[12px]">
-                Check AI Score
+                Scout Clout
               </p>
               <p className="text-[9.5px] font-semibold text-[#879EA9] sm:text-[10.5px]">
-                Rubric breakdown
-              </p>
-            </div>
-            <div className="rounded-2xl border-2 border-[#20323C] bg-[#131F24]/90 p-2 sm:p-2.5">
-              <CheckCircle2 className="size-3.5 text-[#FFC800] sm:size-4" strokeWidth={2.6} />
-              <p className="mt-1 text-[11px] font-extrabold text-white sm:text-[12px]">
-                Right or Wrong
-              </p>
-              <p className="text-[9.5px] font-semibold text-[#879EA9] sm:text-[10.5px]">
-                Crowd decides
+                Early calls win XP
               </p>
             </div>
           </div>

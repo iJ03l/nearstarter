@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/iJ03l/nearstarter/services/api/internal/fyp"
 	"github.com/iJ03l/nearstarter/services/api/internal/judge"
@@ -83,6 +84,8 @@ func (a *API) registerRoutes() {
 	a.mux.HandleFunc("POST /api/projects/{slug}/verdict", a.handleVerdict)
 	a.mux.HandleFunc("GET /api/projects/{slug}/comments", a.handleListComments)
 	a.mux.HandleFunc("POST /api/projects/{slug}/comments", a.handleCreateComment)
+	a.mux.HandleFunc("GET /api/projects/{slug}/messages", a.handleListComments)
+	a.mux.HandleFunc("POST /api/projects/{slug}/messages", a.handleCreateComment)
 	a.mux.HandleFunc("POST /api/comments/{id}/like", a.handleToggleCommentLike)
 	a.mux.HandleFunc("POST /api/engagement", a.handleEngagement)
 	a.mux.HandleFunc("GET /api/profile", a.handleGetProfile)
@@ -153,7 +156,7 @@ func (a *API) handleRubric(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// handleFeed serves the TikTok-style AI Judge feed for FYP, Community (human-only), and Disputed tabs.
+// handleFeed serves the TikTok-style AI Judge feed for FYP, Community (human-only), and NEAR Projects tabs.
 // Each returned project includes its pre-saved AI Judge verdict and resolved media.
 func (a *API) handleFeed(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
@@ -205,6 +208,7 @@ func (a *API) handleFeed(w http.ResponseWriter, r *http.Request) {
 			}(i)
 		}
 		wg.Wait()
+		a.store.HydrateUpdatesCount(ctx, ranked)
 
 		totalProjects, _ := a.store.CountProjects(ctx)
 		writeJSON(w, http.StatusOK, map[string]any{
@@ -281,6 +285,7 @@ func (a *API) handleFeed(w http.ResponseWriter, r *http.Request) {
 		}(i)
 	}
 	wg.Wait()
+	a.store.HydrateUpdatesCount(ctx, ranked)
 
 	totalProjects, _ := a.store.CountProjects(ctx)
 	writeJSON(w, http.StatusOK, map[string]any{
@@ -373,6 +378,9 @@ func (a *API) handleGetProject(w http.ResponseWriter, r *http.Request) {
 		p.Media = a.media.ResolveOrCached(mCtx, p)
 	}()
 	wg.Wait()
+	one := []store.Project{*p}
+	a.store.HydrateUpdatesCount(ctx, one)
+	p.UpdatesCount = one[0].UpdatesCount
 
 	writeJSON(w, http.StatusOK, map[string]any{
 		"project": p,
@@ -537,20 +545,20 @@ func (a *API) handleCreateComment(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	body := strings.TrimSpace(req.Body)
-	if len(body) < 1 || len(body) > 600 {
-		writeErr(w, http.StatusBadRequest, "comment must be between 1 and 600 characters")
+	if n := utf8.RuneCountInString(body); n < 1 || n > 600 {
+		writeErr(w, http.StatusBadRequest, "message must be between 1 and 600 characters")
 		return
 	}
-	handle := req.Handle
+	handle := strings.TrimSpace(req.Handle)
 	if handle == "" {
 		handle = getUserHandle(r)
 	}
-	if handle == "" {
-		if prof, err := a.store.GetOrCreateUserProfile(ctx, userID, ""); err == nil && prof != nil {
+	if prof, err := a.store.GetOrCreateUserProfile(ctx, userID, handle); err == nil && prof != nil {
+		if handle == "" {
 			handle = prof.Handle
-			if req.Color == "" {
-				req.Color = prof.AvatarColor
-			}
+		}
+		if req.Color == "" {
+			req.Color = prof.AvatarColor
 		}
 	}
 

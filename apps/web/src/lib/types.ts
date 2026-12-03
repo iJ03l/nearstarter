@@ -117,6 +117,7 @@ export interface Project {
   media?: ProjectMedia | null;
   userVerdict?: "" | "correct" | "incorrect";
   userVerdictDirection?: "" | "higher" | "lower";
+  updatesCount?: number;
   fypScore?: number;
   fypReason?: string;
 }
@@ -162,6 +163,9 @@ export interface Comment {
   userId: string;
   authorHandle: string;
   authorColor: string;
+  authorXHandle?: string;
+  authorXp?: number;
+  isBuilder?: boolean;
   userVerdict?: "" | "correct" | "incorrect";
   userVerdictDirection?: "" | "higher" | "lower";
   body: string;
@@ -183,6 +187,8 @@ export interface UserProfile {
   incorrectVotes: number;
   commentsCount: number;
   consensusMatch: number;
+  scoutScore?: number;
+  earlyCallsCount?: number;
   lastActiveDate: string;
   xHandle?: string;
   xVerifiedAt?: string;

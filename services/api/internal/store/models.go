@@ -98,12 +98,13 @@ type Project struct {
 	TokenSymbol         string             `json:"tokenSymbol,omitempty"`
 
 	// Hydrated per-request fields
-	AIJudgement *AIJudgement  `json:"aiJudgement,omitempty"`
-	Media       *ProjectMedia `json:"media,omitempty"`
+	AIJudgement          *AIJudgement  `json:"aiJudgement,omitempty"`
+	Media                *ProjectMedia `json:"media,omitempty"`
 	UserVerdict          string        `json:"userVerdict,omitempty"`          // "" | "correct" | "incorrect"
 	UserVerdictDirection string        `json:"userVerdictDirection,omitempty"` // "" | "higher" | "lower"
-	FYPScore    float64       `json:"fypScore,omitempty"`
-	FYPReason   string        `json:"fypReason,omitempty"`
+	UpdatesCount         int           `json:"updatesCount,omitempty"`
+	FYPScore             float64       `json:"fypScore,omitempty"`
+	FYPReason            string        `json:"fypReason,omitempty"`
 }
 
 // ProjectMedia stores resolved playable video streams and iframe embed metadata for a project's X/YouTube demo.
@@ -139,22 +140,25 @@ type HumanVerdict struct {
 	UpdatedAt  string `json:"updatedAt"`
 }
 
-// Comment represents a TikTok-style comment or nested reply on a project.
+// Comment represents a TikTok-style comment/message or nested reply on a project.
 type Comment struct {
-	ID           string    `json:"id"`
-	ProjectID    string    `json:"projectId"`
-	ParentID     string    `json:"parentId,omitempty"`
-	UserID       string    `json:"userId"`
-	AuthorHandle string    `json:"authorHandle"`
-	AuthorColor  string    `json:"authorColor"`
+	ID                   string    `json:"id"`
+	ProjectID            string    `json:"projectId"`
+	ParentID             string    `json:"parentId,omitempty"`
+	UserID               string    `json:"userId"`
+	AuthorHandle         string    `json:"authorHandle"`
+	AuthorColor          string    `json:"authorColor"`
+	AuthorXHandle        string    `json:"authorXHandle,omitempty"`
+	AuthorXP             int       `json:"authorXp,omitempty"`
+	IsBuilder            bool      `json:"isBuilder,omitempty"`
 	UserVerdict          string    `json:"userVerdict,omitempty"`
 	UserVerdictDirection string    `json:"userVerdictDirection,omitempty"`
-	Body         string    `json:"body"`
-	LikesCount   int       `json:"likesCount"`
-	RepliesCount int       `json:"repliesCount"`
-	LikedByMe    bool      `json:"likedByMe"`
-	CreatedAt    string    `json:"createdAt"`
-	Replies      []Comment `json:"replies,omitempty"`
+	Body                 string    `json:"body"`
+	LikesCount           int       `json:"likesCount"`
+	RepliesCount         int       `json:"repliesCount"`
+	LikedByMe            bool      `json:"likedByMe"`
+	CreatedAt            string    `json:"createdAt"`
+	Replies              []Comment `json:"replies,omitempty"`
 }
 
 // EngagementEvent represents a TikTok FYP algorithm signal from a viewer.
@@ -167,7 +171,7 @@ type EngagementEvent struct {
 	CreatedAt string `json:"createdAt,omitempty"`
 }
 
-// UserProfile stores judge gamification stats (Duolingo-style streak & XP) and verified X link.
+// UserProfile stores judge & scout gamification stats (Duolingo-style streak & XP) and verified X link.
 type UserProfile struct {
 	UserID                string  `json:"userId"`
 	Handle                string  `json:"handle"`
@@ -179,6 +183,8 @@ type UserProfile struct {
 	IncorrectVotes        int     `json:"incorrectVotes"`
 	CommentsCount         int     `json:"commentsCount"`
 	ConsensusMatch        float64 `json:"consensusMatch"`
+	ScoutScore            int     `json:"scoutScore"`
+	EarlyCallsCount       int     `json:"earlyCallsCount"`
 	LastActiveDate        string  `json:"lastActiveDate"`
 	XHandle               string  `json:"xHandle,omitempty"`
 	XVerifiedAt           string  `json:"xVerifiedAt,omitempty"`

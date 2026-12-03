@@ -16,6 +16,10 @@ import {
   Rocket,
   ShieldAlert,
   CheckCircle2,
+  Compass,
+  Coins,
+  ExternalLink,
+  Zap,
 } from "lucide-react";
 import type { Project, UserProfile } from "@/lib/types";
 import {
@@ -32,6 +36,7 @@ import {
   updateProfile,
 } from "@/lib/api";
 import { levelFromXP, scoreColor } from "@/lib/format";
+import { getBackedReceipts, scoutRankFromProfile, type BackedReceipt } from "@/lib/social";
 import { NearstarterMascot } from "./BrandLogo";
 
 interface ProfileViewProps {
@@ -59,6 +64,7 @@ export function ProfileView({
   const [copiedHex, setCopiedHex] = useState(false);
   const [voted, setVoted] = useState<Project[]>([]);
   const [owned, setOwned] = useState<Project[]>([]);
+  const [backed, setBacked] = useState<BackedReceipt[]>([]);
   const [handleInput, setHandleInput] = useState("");
   const [color, setColor] = useState("#58CC02");
   const [saving, setSaving] = useState(false);
@@ -83,6 +89,7 @@ export function ProfileView({
 
   useEffect(() => {
     syncLocalKeyState();
+    setBacked(getBackedReceipts());
     const id = getOrCreateJudgeIdentity();
     setHandleInput(id.handle);
     void fetchProfile()
@@ -176,11 +183,14 @@ export function ProfileView({
   };
 
   const lvl = levelFromXP(profile?.xp ?? 0);
+  const scout = scoutRankFromProfile(profile, backed.length);
+  const scoutShareText = `My @nearstarter Scout Card: ${scout.badge} ${scout.title} (${scout.score} Scout Score · ${profile?.xp ?? 0} XP · ${backed.length} Backed).\n\nWatch crypto builders ship & back them early on NEAR 👇`;
+  const scoutShareUrl = `https://x.com/intent/tweet?text=${encodeURIComponent(scoutShareText)}&url=${encodeURIComponent("https://nearstarter.online")}`;
 
   return (
     <div className="no-scrollbar h-full w-full overflow-y-auto px-4 pb-24 pt-[78px] md:px-8 md:pb-12 md:pt-16">
       <div className="mx-auto max-w-[780px] space-y-5">
-        {/* Duolingo-style Judge Level & Streak Card */}
+        {/* Duolingo-style Scout & Builder Card */}
         <div className="rounded-3xl border-2 border-[#2A3E49] bg-[#131F24] p-5 sm:p-6">
           <div className="flex flex-wrap items-center gap-4">
             <div
@@ -197,6 +207,9 @@ export function ProfileView({
                 </h1>
                 <span className="rounded-xl bg-[#FFC800] px-2.5 py-0.5 text-[11px] font-black uppercase text-[#291E00]">
                   LVL {lvl.level} · {lvl.title}
+                </span>
+                <span className="rounded-xl border border-[#1CB0F6]/45 bg-[#1CB0F6]/15 px-2.5 py-0.5 text-[11px] font-black text-[#7AD9FF]">
+                  {scout.badge} {scout.title}
                 </span>
               </div>
 
@@ -219,13 +232,22 @@ export function ProfileView({
                       <Copy className="size-3 shrink-0" />
                     )}
                   </button>
+                  <a
+                    href={scoutShareUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 rounded-lg border border-[#1CB0F6]/40 bg-[#1CB0F6]/12 px-2 py-0.5 text-[10.5px] font-extrabold text-[#7AD9FF] hover:bg-[#1CB0F6]/25"
+                  >
+                    <span>Share Scout Card</span>
+                    <ExternalLink className="size-2.5" />
+                  </a>
                 </div>
               )}
 
               {/* XP Bar */}
               <div className="mt-2.5 max-w-md">
                 <div className="mb-1 flex justify-between text-[11.5px] font-extrabold text-[#9EB3BF]">
-                  <span>{profile?.xp ?? 0} Total Judge XP</span>
+                  <span>{profile?.xp ?? 0} Total XP</span>
                   <span>
                     {lvl.current}/{lvl.next} XP to LVL {lvl.level + 1}
                   </span>
@@ -240,37 +262,45 @@ export function ProfileView({
             </div>
           </div>
 
-          {/* 4 Gamified Judge Stats */}
-          <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
+          {/* 5 Gamified Scout & Builder Stats */}
+          <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-5">
+            <div className="rounded-2xl border-2 border-[#1CB0F6]/40 bg-[#0E171D] p-3">
+              <p className="flex items-center gap-1 text-[11px] font-extrabold uppercase text-[#7AD9FF]">
+                <Compass className="size-3.5" /> Scout
+              </p>
+              <p className="mt-1 font-display text-[22px] font-bold text-white">
+                {scout.score}
+              </p>
+            </div>
             <div className="rounded-2xl border-2 border-[#20323C] bg-[#0E171D] p-3">
               <p className="flex items-center gap-1 text-[11px] font-extrabold uppercase text-[#FF9600]">
                 <Flame className="size-3.5" /> Streak
               </p>
-              <p className="mt-1 font-display text-[24px] font-bold text-white">
+              <p className="mt-1 font-display text-[22px] font-bold text-white">
                 {profile?.streakDays ?? 1}d
               </p>
             </div>
             <div className="rounded-2xl border-2 border-[#20323C] bg-[#0E171D] p-3">
               <p className="flex items-center gap-1 text-[11px] font-extrabold uppercase text-[#58CC02]">
-                <Check className="size-3.5" /> AI Right
+                <Check className="size-3.5" /> Right
               </p>
-              <p className="mt-1 font-display text-[24px] font-bold text-white">
+              <p className="mt-1 font-display text-[22px] font-bold text-white">
                 {profile?.correctVotes ?? 0}
               </p>
             </div>
             <div className="rounded-2xl border-2 border-[#20323C] bg-[#0E171D] p-3">
               <p className="flex items-center gap-1 text-[11px] font-extrabold uppercase text-[#FF4B4B]">
-                <X className="size-3.5" /> AI Wrong
+                <X className="size-3.5" /> Disputed
               </p>
-              <p className="mt-1 font-display text-[24px] font-bold text-white">
+              <p className="mt-1 font-display text-[22px] font-bold text-white">
                 {profile?.incorrectVotes ?? 0}
               </p>
             </div>
-            <div className="rounded-2xl border-2 border-[#20323C] bg-[#0E171D] p-3">
-              <p className="flex items-center gap-1 text-[11px] font-extrabold uppercase text-[#1CB0F6]">
-                <Award className="size-3.5" /> Consensus
+            <div className="col-span-2 rounded-2xl border-2 border-[#20323C] bg-[#0E171D] p-3 sm:col-span-1">
+              <p className="flex items-center gap-1 text-[11px] font-extrabold uppercase text-[#FFC800]">
+                <Award className="size-3.5" /> Match
               </p>
-              <p className="mt-1 font-display text-[24px] font-bold text-white">
+              <p className="mt-1 font-display text-[22px] font-bold text-white">
                 {Math.round(profile?.consensusMatch ?? 0)}%
               </p>
             </div>
@@ -548,20 +578,69 @@ export function ProfileView({
           )}
         </div>
 
-        {/* Voted Projects History */}
+        {/* Backed Builders & Scout Receipts */}
+        <div className="rounded-3xl border-2 border-[#2A3E49] bg-[#131F24] p-5">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="flex items-center gap-2 font-display text-[19px] font-bold text-white">
+              <Zap className="size-5 text-[#58CC02]" /> Backed Projects &amp; Receipts ({backed.length})
+            </h2>
+            <span className="text-[11px] font-extrabold uppercase tracking-wider text-[#FFC800]">
+              On-Chain NEAR Swaps
+            </span>
+          </div>
+          {backed.length === 0 ? (
+            <p className="mt-3 text-[13px] font-semibold text-[#9EB3BF]">
+              No on-chain backs yet — tap <strong className="text-[#89E219]">Back 0.1 Ⓝ</strong> or any <strong className="text-[#FFC800]">$SYMBOL</strong> pill on the feed to back a builder early!
+            </p>
+          ) : (
+            <div className="mt-3 space-y-2">
+              {backed.map((r, idx) => (
+                <div
+                  key={`${r.txHash}-${idx}`}
+                  className="flex items-center justify-between gap-3 rounded-2xl border-2 border-[#20323C] bg-[#0E171D] px-3.5 py-2.5"
+                >
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <span className="font-display text-[15px] font-bold text-[#FFC800]">
+                        ${r.tokenSymbol}
+                      </span>
+                      <span className="truncate text-[13px] font-bold text-white">
+                        {r.projectName}
+                      </span>
+                    </div>
+                    <p className="font-mono-code mt-0.5 truncate text-[11px] font-bold text-[#7A919E]">
+                      {r.nearSpent} Ⓝ backed · {r.tokenAccount}
+                    </p>
+                  </div>
+                  <a
+                    href={`https://nearly.trade/${encodeURIComponent(r.tokenAccount)}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex h-8 shrink-0 items-center gap-1 rounded-xl border border-[#FFC800]/50 bg-[#FFC800]/15 px-2.5 text-[11px] font-extrabold text-[#FFD94A] hover:bg-[#FFC800] hover:text-[#291E00]"
+                  >
+                    <Coins className="size-3" />
+                    <span>Trade</span>
+                  </a>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* Rated Projects History */}
         <div className="rounded-3xl border-2 border-[#2A3E49] bg-[#131F24] p-5">
           <div className="flex items-center justify-between">
             <h2 className="font-display text-[19px] font-bold text-white">
-              Your Recent AI Judge Ratings ({voted.length})
+              Your Recent Ship Ratings ({voted.length})
             </h2>
             <span className="inline-flex items-center gap-1 text-[12px] font-extrabold text-[#1CB0F6]">
-              <MessageCircle className="size-3.5" /> {profile?.commentsCount ?? 0} comments
+              <MessageCircle className="size-3.5" /> {profile?.commentsCount ?? 0} messages
             </span>
           </div>
 
           {voted.length === 0 ? (
             <p className="mt-4 text-[13px] font-semibold text-[#9EB3BF]">
-              Rate any demo with ✓ AI Right or ✗ AI Wrong to see your votes here.
+              Rate any demo with ✓ Right or ✗ Wrong while scrolling to track your Scout calls here.
             </p>
           ) : (
             <div className="mt-3 space-y-2">

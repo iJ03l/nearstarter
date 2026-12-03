@@ -1,7 +1,7 @@
 "use client";
 
 import React from "react";
-import { CheckCircle2, ChevronRight, Coins, Github, Globe, Plus, Rocket } from "lucide-react";
+import { CheckCircle2, ChevronRight, Coins, Flame, Github, Globe, Loader2, Plus, Rocket, Zap } from "lucide-react";
 import type { Project, TrackMeta } from "@/lib/types";
 import { builderHandle, scoreColor } from "@/lib/format";
 import { NearstarterMascot } from "./BrandLogo";
@@ -25,11 +25,14 @@ interface ProjectReelCardProps {
   onSelectTrack?: (slug: string) => void;
   onClaimProject?: (project: Project) => void;
   onOpenToken?: (project: Project) => void;
+  onQuickBack?: (project: Project) => void;
   onLaunchToken?: (project: Project) => void;
   currentUserId?: string;
   voting?: boolean;
+  backing?: boolean;
   rankBadge?: string;
   xpPop?: { key: number; label: string } | null;
+  backBubble?: { key: number; label: string } | null;
 }
 
 /**
@@ -51,11 +54,14 @@ export function ProjectReelCard({
   onSelectTrack,
   onClaimProject,
   onOpenToken,
+  onQuickBack,
   onLaunchToken,
   currentUserId,
   voting = false,
+  backing = false,
   rankBadge,
   xpPop = null,
+  backBubble = null,
 }: ProjectReelCardProps) {
   const playable = hasPlayableMedia(project);
   const judgement = project.aiJudgement;
@@ -77,6 +83,17 @@ export function ProjectReelCard({
             className="animate-xp-pop pointer-events-none absolute left-1/2 top-1/2 z-40 -translate-x-1/2 rounded-full border-2 border-[#D9A500] bg-[#FFC800] px-4 py-1.5 font-display text-[16px] font-bold text-[#291E00] shadow-xl"
           >
             {xpPop.label}
+          </div>
+        )}
+
+        {/* Live On-Reel Backer Bubble */}
+        {backBubble && (
+          <div
+            key={backBubble.key}
+            className="animate-xp-pop pointer-events-none absolute left-4 top-[110px] z-40 inline-flex items-center gap-1.5 rounded-full border-2 border-[#58CC02] bg-[#0E171D]/92 px-3.5 py-1.5 text-[12px] font-black text-[#89E219] shadow-2xl backdrop-blur-md"
+          >
+            <Zap className="size-3.5 fill-[#FFC800] text-[#FFC800]" />
+            <span>{backBubble.label}</span>
           </div>
         )}
 
@@ -145,7 +162,7 @@ export function ProjectReelCard({
 
         {/* MINIMAL TIKTOK-EXACT BOTTOM-LEFT FLOATING OVERLAY (never squeezes the video!) */}
         <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 bg-gradient-to-t from-black/80 via-black/35 to-transparent px-3.5 pb-3.5 pt-10 pr-[60px] md:px-5 md:pb-5 md:pr-5">
-          {/* 1-Line Clickable AI Judge Verdict Pill + On-Video Disputed Notice */}
+          {/* 1-Line Clickable AI Judge Verdict Pill + Ship Streak + On-Video Disputed Notice */}
           <div className="mb-1.5 flex flex-wrap items-center gap-1.5">
             <button
               type="button"
@@ -178,6 +195,16 @@ export function ProjectReelCard({
               <ChevronRight className="size-3 shrink-0 text-white/75" />
             </button>
 
+            {(project.updatesCount ?? 0) > 1 && (
+              <span
+                title={`Builder shipped ${project.updatesCount} demo videos on Nearstarter`}
+                className="pointer-events-auto inline-flex items-center gap-1 rounded-full border border-[#FF9600]/65 bg-[#FF9600]/20 px-2 py-0.5 text-[10px] font-black uppercase tracking-wide text-[#FFD085] backdrop-blur-md"
+              >
+                <Flame className="size-3 fill-[#FF9600] text-[#FF9600]" />
+                <span>{project.updatesCount} Ships</span>
+              </span>
+            )}
+
             {project.humanIncorrectCount > 0 &&
               (project.humanIncorrectCount >= 2 ||
                 (totalVotes > 0 && project.humanIncorrectCount / totalVotes >= 0.35)) && (
@@ -198,7 +225,7 @@ export function ProjectReelCard({
               )}
           </div>
 
-          {/* Builder Handle + Track Tag + Claim Status/CTA */}
+          {/* Builder Handle + Track Tag + Claim Status/CTA + Token & 1-Tap Back */}
           <div className="flex flex-wrap items-center gap-1.5 text-[11.5px]">
             <span className="font-extrabold text-white drop-shadow-[0_1px_3px_rgba(0,0,0,0.9)]">
               {project.ownerXHandle ? `@${project.ownerXHandle}` : builderHandle(project.team)}
@@ -251,6 +278,25 @@ export function ProjectReelCard({
               >
                 <Coins className="size-2.5" /> $
                 {project.tokenSymbol || project.tokenAccount.split(".")[0].toUpperCase()}
+              </button>
+            )}
+            {project.tokenAccount && project.tokenPoolId && onQuickBack && (
+              <button
+                type="button"
+                disabled={backing}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onQuickBack(project);
+                }}
+                title="1-tap instant buy (0.1 NEAR) via Rhea DCL"
+                className="pointer-events-auto inline-flex items-center gap-1 rounded-full border border-[#58CC02]/75 bg-[#58CC02]/25 px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wide text-[#9EFF4A] shadow backdrop-blur-md transition hover:bg-[#58CC02] hover:text-[#0B1C04] disabled:opacity-55"
+              >
+                {backing ? (
+                  <Loader2 className="size-2.5 animate-spin" />
+                ) : (
+                  <Zap className="size-2.5 fill-current" />
+                )}
+                <span>{backing ? "Backing..." : "Back 0.1 Ⓝ"}</span>
               </button>
             )}
             {onClaimProject &&
@@ -306,7 +352,7 @@ export function ProjectReelCard({
             track={track}
             mobile
             voting={voting}
-            onVote={(v) => onVote(project, v)}
+            onVote={(v, dir) => onVote(project, v, dir)}
             onOpenComments={() => onOpenComments(project)}
             onOpenRubric={() => onOpenRubric(project)}
             onShare={() => onShare(project)}
@@ -320,7 +366,7 @@ export function ProjectReelCard({
           project={project}
           track={track}
           voting={voting}
-          onVote={(v) => onVote(project, v)}
+          onVote={(v, dir) => onVote(project, v, dir)}
           onOpenComments={() => onOpenComments(project)}
           onOpenRubric={() => onOpenRubric(project)}
           onShare={() => onShare(project)}

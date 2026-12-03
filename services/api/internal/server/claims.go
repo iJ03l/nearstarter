@@ -464,6 +464,7 @@ func (a *API) handleListNearProjects(w http.ResponseWriter, r *http.Request) {
 		}(i)
 	}
 	wg.Wait()
+	a.store.HydrateUpdatesCount(ctx, items)
 
 	writeJSON(w, http.StatusOK, map[string]any{
 		"items":         items,

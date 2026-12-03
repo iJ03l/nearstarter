@@ -209,12 +209,12 @@ export function ActionRail({
         )}
       </div>
 
-      {/* 4. TikTok Comments */}
+      {/* 4. Messages & Thread */}
       <div className="flex flex-col items-center gap-0.5">
         <button
           type="button"
           onClick={onOpenComments}
-          aria-label="Open comments"
+          aria-label="Open project messages"
           className={`${btnSize} flex items-center justify-center rounded-full border-2 border-b-4 border-white/20 bg-black/55 text-white backdrop-blur-md transition-all hover:border-[#1CB0F6] hover:text-[#1CB0F6] active:translate-y-[2px] active:border-b-2`}
         >
           <MessageCircle className={iconSize} strokeWidth={2.5} />

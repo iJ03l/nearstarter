@@ -34,9 +34,10 @@ import { ErrorBanner } from "./ErrorBanner";
 interface TokenDrawerProps {
   project: Project;
   onClose: () => void;
+  onBackedSuccess?: (project: Project, nearSpent: number, txHash: string) => void;
 }
 
-export function TokenDrawer({ project, onClose }: TokenDrawerProps) {
+export function TokenDrawer({ project, onClose, onBackedSuccess }: TokenDrawerProps) {
   const tokenAccount = project.tokenAccount || "";
   const [stats, setStats] = useState<TokenLiveStats | null>(null);
   const [loading, setLoading] = useState(true);
@@ -146,6 +147,10 @@ export function TokenDrawer({ project, onClose }: TokenDrawerProps) {
           nearAmountYocto: nearYocto,
           minOutputAmount: minOut,
         });
+        const nearSpent = Number(amountInput) || 0;
+        if (nearSpent > 0) {
+          onBackedSuccess?.(project, nearSpent, txHash);
+        }
       } else {
         const [w, f = ""] = amountInput.trim().split(".");
         const padded = (f + "0".repeat(dec)).slice(0, dec);

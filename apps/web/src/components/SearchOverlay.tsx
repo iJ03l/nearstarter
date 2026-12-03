@@ -50,7 +50,7 @@ export function SearchOverlay({ tracks, onClose, onSelectProject }: SearchOverla
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search all 2,465 NEAR Hackathon projects, repos, builders..."
+            placeholder="Search 2,465+ crypto ships, builders, $TOKENS, repos..."
             className="min-w-0 flex-1 bg-transparent text-[15px] font-bold text-white placeholder:text-[#6F8795] focus:outline-none"
           />
           <button
@@ -65,7 +65,7 @@ export function SearchOverlay({ tracks, onClose, onSelectProject }: SearchOverla
 
         {/* Status Bar */}
         <div className="border-b border-[#20323C] bg-[#0E171D] px-4 py-2 text-[11.5px] font-extrabold text-[#9EB3BF]">
-          {loading ? "Searching 2,465 NEAR ships..." : `${total.toLocaleString()} matching projects`}
+          {loading ? "Searching crypto ships..." : `${total.toLocaleString()} ships & builder updates`}
         </div>
 
         {/* Results */}
@@ -93,6 +93,11 @@ export function SearchOverlay({ tracks, onClose, onSelectProject }: SearchOverla
                     <span className="truncate font-display text-[15px] font-bold text-white group-hover:text-[#58CC02]">
                       {p.name}
                     </span>
+                    {p.tokenSymbol && (
+                      <span className="rounded-full border border-[#FFC800]/45 bg-[#FFC800]/15 px-2 py-0.5 text-[10px] font-black text-[#FFC800]">
+                        ${p.tokenSymbol}
+                      </span>
+                    )}
                     {t && (
                       <TrackBadges
                         primaryTrack={p.primaryTrack}

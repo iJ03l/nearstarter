@@ -38,6 +38,15 @@ import {
   sendEngagement,
   submitHumanVerdict,
 } from "@/lib/api";
+import {
+  buyTokenOnRhea,
+  getNearBalance,
+  parseNearToYocto,
+  quoteRheaSwap,
+  WRAP_NEAR,
+} from "@/lib/nearly";
+import { recordBackedReceipt } from "@/lib/social";
+import { logAppError } from "@/lib/error-logger";
 import { BrandLogo, NearstarterMascot } from "./BrandLogo";
 import { BrandProductCard } from "./BrandProductCard";
 import { ProjectReelCard } from "./ProjectReelCard";
@@ -116,7 +125,9 @@ export function TikTokApp({ initialPinSlug = "" }: { initialPinSlug?: string }) 
   const [pageVisible, setPageVisible] = useState<boolean>(true);
   const [localHexId, setLocalHexId] = useState<string>("");
   const [votingMap, setVotingMap] = useState<Record<string, boolean>>({});
+  const [backingMap, setBackingMap] = useState<Record<string, boolean>>({});
   const [xpPop, setXpPop] = useState<{ projectId: string; key: number; label: string } | null>(null);
+  const [backBubble, setBackBubble] = useState<{ projectId: string; key: number; label: string } | null>(null);
   const [toast, setToast] = useState<string>("");
 
   const showBrandCard = activeTab === "fyp" && !pinSlug && selectedTrack === "all";
@@ -497,6 +508,85 @@ export function TikTokApp({ initialPinSlug = "" }: { initialPinSlug?: string }) 
     [votingMap, showToast],
   );
 
+  const triggerBackCelebration = useCallback(
+    (project: Project, nearSpent: number, txHash: string) => {
+      const sym = (project.tokenSymbol || project.tokenAccount?.split(".")[0] || "TOKEN").toUpperCase();
+      if (project.tokenAccount) {
+        recordBackedReceipt({
+          projectId: project.id,
+          projectSlug: project.slug,
+          projectName: project.name,
+          tokenAccount: project.tokenAccount,
+          tokenSymbol: sym,
+          nearSpent,
+          txHash,
+          backedAt: new Date().toISOString(),
+        });
+      }
+      const actor = profile?.xHandle
+        ? `@${profile.xHandle}`
+        : profile?.handle || formatShortHexAccount(localHexId || "you");
+      const msg = `${actor} backed $${sym} +${nearSpent} Ⓝ`;
+      setBackBubble({ projectId: project.id, key: Date.now(), label: msg });
+      showToast(`⚡ ${msg} confirmed on NEAR!`);
+    },
+    [profile?.xHandle, profile?.handle, localHexId, showToast],
+  );
+
+  const handleQuickBack = useCallback(
+    async (project: Project) => {
+      const tokenAccount = project.tokenAccount?.trim();
+      const poolId = project.tokenPoolId?.trim();
+      if (!tokenAccount || !poolId || backingMap[project.id]) return;
+
+      const sym = (project.tokenSymbol || tokenAccount.split(".")[0]).toUpperCase();
+      setBackingMap((m) => ({ ...m, [project.id]: true }));
+      try {
+        const id = getOrCreateJudgeIdentity();
+        const bal = await getNearBalance(id.userId);
+        // 0.1 NEAR swap + ~0.215 NEAR upfront gas/storage lock
+        const minUpfront = 315_000_000_000_000_000_000_000n;
+        if (BigInt(bal.availableYocto || bal.yocto || "0") < minUpfront) {
+          showToast(
+            `Need ~0.32 Ⓝ free to 1-tap back $${sym} (0.1 Ⓝ + gas lock). Fund ${formatShortHexAccount(id.userId)} in Profile.`,
+          );
+          setDrawer("token");
+          return;
+        }
+
+        const nearYocto = parseNearToYocto("0.1");
+        let minOut = "1";
+        try {
+          const q = await quoteRheaSwap({
+            poolId,
+            inputToken: WRAP_NEAR,
+            outputToken: tokenAccount,
+            inputAmount: nearYocto,
+          });
+          if (q && q !== "0") {
+            minOut = ((BigInt(q) * 95n) / 100n).toString();
+          }
+        } catch {
+          // fallback to minOut = "1"
+        }
+
+        const txHash = await buyTokenOnRhea({
+          tokenAccount,
+          poolId,
+          nearAmountYocto: nearYocto,
+          minOutputAmount: minOut,
+        });
+        triggerBackCelebration(project, 0.1, txHash);
+      } catch (err) {
+        const parsed = logAppError(err, "quickBack", { tokenAccount, poolId });
+        showToast(parsed.message);
+      } finally {
+        setBackingMap((m) => ({ ...m, [project.id]: false }));
+      }
+    },
+    [backingMap, showToast, triggerBackCelebration],
+  );
+
   const handleShare = useCallback((project: Project) => {
     const shareUrl = `${window.location.origin}/p/${encodeURIComponent(project.slug)}`;
     sendEngagement({
@@ -635,7 +725,7 @@ export function TikTokApp({ initialPinSlug = "" }: { initialPinSlug?: string }) 
             className="flex h-11 w-full items-center justify-center gap-2.5 rounded-2xl border-2 border-[#2A3E49] bg-[#0E171D] px-3 text-[13px] font-bold text-[#9EB3BF] transition hover:border-[#58CC02] hover:text-white lg:justify-start"
           >
             <Search className="size-4 shrink-0 text-[#58CC02]" strokeWidth={2.8} />
-            <span className="hidden truncate lg:inline">Search 2,465 ships...</span>
+            <span className="hidden truncate lg:inline">Search ships &amp; $TOKENS...</span>
           </button>
         </div>
 
@@ -704,7 +794,7 @@ export function TikTokApp({ initialPinSlug = "" }: { initialPinSlug?: string }) 
             </p>
           </button>
           <p className="mt-2.5 text-center text-[10.5px] font-bold text-[#6F8795]">
-            {totalProjects.toLocaleString()} NEAR Hackathon ships
+            {totalProjects.toLocaleString()} crypto ships · Proof-of-Ship Social
           </p>
         </div>
       </aside>
@@ -890,10 +980,10 @@ export function TikTokApp({ initialPinSlug = "" }: { initialPinSlug?: string }) 
                   </p>
                   <p className="mt-1 text-[13px] font-semibold text-[#9EB3BF]">
                     {activeTab === "community"
-                      ? "Ranked strictly by human votes, comments, and likes"
+                      ? "Top ships backed & rated by real people"
                       : activeTab === "near-projects"
-                        ? "Claimed builder updates & new NEAR ecosystem ships"
-                        : `${totalProjects.toLocaleString()} NEAR Hackathon ships ready to judge`}
+                        ? "Live builder ship updates & new projects across NEAR and beyond"
+                        : `${totalProjects.toLocaleString()} builder demos to watch, rate & back`}
                   </p>
                 </div>
               </div>
@@ -916,16 +1006,16 @@ export function TikTokApp({ initialPinSlug = "" }: { initialPinSlug?: string }) 
                 <NearstarterMascot size={64} mood="happy" />
                 <p className="font-display text-[22px] font-bold text-white">
                   {activeTab === "community"
-                    ? "No community-rated demos yet"
+                    ? "No community-ranked ships yet"
                     : activeTab === "near-projects"
                       ? "Be the first in NEAR Projects!"
                       : "No projects match this track"}
                 </p>
                 <p className="max-w-md text-[13px] font-semibold text-[#9EB3BF]">
                   {activeTab === "community"
-                    ? "Watch demos in For You and rate ✓ AI Right, ✗ AI Wrong, comment, or like — only demos shaped by humans rank here."
+                    ? "Watch demos in For You, rate ✓ Right or ✗ Wrong, message builders, or back tokens — top community picks rank here."
                     : activeTab === "near-projects"
-                      ? "Claim your hackathon video by connecting the X account you posted with and dropping a new X video link — or add any NEAR or outside-NEAR project."
+                      ? "Claim your project by connecting your X account and dropping a new X video link — or add any NEAR or outside-NEAR project."
                       : "Try switching back to All Tracks."}
                 </p>
                 {activeTab === "near-projects" ? (
@@ -1009,10 +1099,16 @@ export function TikTokApp({ initialPinSlug = "" }: { initialPinSlug?: string }) 
                           muted={muted}
                           onToggleMute={() => setMuted((m) => !m)}
                           voting={Boolean(votingMap[project.id])}
+                          backing={Boolean(backingMap[project.id])}
                           rankBadge={activeTab === "community" ? `#${index + 1}` : undefined}
                           xpPop={
                             xpPop && xpPop.projectId === project.id
                               ? { key: xpPop.key, label: xpPop.label }
+                              : null
+                          }
+                          backBubble={
+                            backBubble && backBubble.projectId === project.id
+                              ? { key: backBubble.key, label: backBubble.label }
                               : null
                           }
                           onVote={handleVote}
@@ -1027,6 +1123,7 @@ export function TikTokApp({ initialPinSlug = "" }: { initialPinSlug?: string }) 
                           onOpenToken={() =>
                             setDrawer((d) => (d === "token" ? "none" : "token"))
                           }
+                          onQuickBack={(p) => void handleQuickBack(p)}
                           onLaunchToken={(p) => {
                             setLaunchTargetProject(p);
                             setActiveTab("launch");
@@ -1129,11 +1226,12 @@ export function TikTokApp({ initialPinSlug = "" }: { initialPinSlug?: string }) 
       </main>
 
       {/* ===================================================================== */}
-      {/* TIKTOK COMMENTS, RUBRIC, OR LIVE TOKEN DRAWER                         */}
+      {/* TIKTOK MESSAGES, RUBRIC, OR LIVE TOKEN DRAWER                         */}
       {/* (Docked right on lg+, Slide-up sheet on mobile/tablet!)               */}
       {/* ===================================================================== */}
       {isFeedView && activeProject && drawer === "comments" && (
         <CommentsDrawer
+          key={`msg-${activeProject.id}`}
           project={activeProject}
           onClose={() => setDrawer("none")}
           onCommentPosted={handleCommentPosted}
@@ -1142,6 +1240,7 @@ export function TikTokApp({ initialPinSlug = "" }: { initialPinSlug?: string }) 
 
       {isFeedView && activeProject && drawer === "rubric" && (
         <RubricDrawer
+          key={`rubric-${activeProject.id}`}
           project={activeProject}
           track={activeTrackMeta}
           trackBySlug={trackBySlug}
@@ -1150,14 +1249,16 @@ export function TikTokApp({ initialPinSlug = "" }: { initialPinSlug?: string }) 
             handleLaunchTrack(slug);
           }}
           onClose={() => setDrawer("none")}
-          onVote={(v) => void handleVote(activeProject, v)}
+          onVote={(v, dir) => void handleVote(activeProject, v, dir)}
         />
       )}
 
       {isFeedView && activeProject && activeProject.tokenAccount && drawer === "token" && (
         <TokenDrawer
+          key={`token-${activeProject.id}`}
           project={activeProject}
           onClose={() => setDrawer("none")}
+          onBackedSuccess={triggerBackCelebration}
         />
       )}
 

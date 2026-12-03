@@ -25,10 +25,12 @@ export function ShareCardModal({ project, track, onClose }: ShareCardModalProps)
   const cardSrc = `/og/${encodeURIComponent(project.slug)}.png`;
 
   const score = project.aiJudgement?.overallScore ?? project.aiScore ?? null;
-  const tweetText =
-    score !== null
-      ? `The AI Judge scored ${project.name} (${track.name}) ${Math.round(score)}/100 on @nearstarter.\n\nDid the AI get it Right or Wrong? 👇`
-      : `Check out ${project.name} on @nearstarter and vote whether the AI Judge got it Right or Wrong! 👇`;
+  const tokLabel = project.tokenSymbol ? ` ($${project.tokenSymbol})` : "";
+  const tweetText = project.tokenSymbol
+    ? `Watching ${project.name}${tokLabel} ship on @nearstarter${score !== null ? ` (AI ${Math.round(score)}/100)` : ""}.\n\nWatch the demo & back $${project.tokenSymbol} directly on NEAR 👇`
+    : score !== null
+      ? `Spotted ${project.name} (${track.name}) on @nearstarter — AI scored ${Math.round(score)}/100.\n\nWatch the demo & drop your verdict 👇`
+      : `Watch ${project.name} ship on @nearstarter and rate whether the AI got it Right or Wrong 👇`;
   const xIntentUrl = `https://x.com/intent/tweet?text=${encodeURIComponent(tweetText)}&url=${encodeURIComponent(shareUrl)}`;
 
   const handleCopy = () => {

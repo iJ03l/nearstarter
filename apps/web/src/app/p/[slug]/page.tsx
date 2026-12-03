@@ -15,14 +15,15 @@ export async function generateMetadata({
   const rawScore = proj?.aiJudgement?.overallScore ?? proj?.aiScore ?? null;
   const scoreLabel = rawScore !== null ? `${Math.round(rawScore)}/100` : null;
 
+  const sym = proj?.tokenSymbol ? ` ($${proj.tokenSymbol})` : "";
   const title = proj?.name
-    ? `${proj.name}${scoreLabel ? ` · AI Scored ${scoreLabel}` : ""} — Right or Wrong? · nearstarter`
-    : "Judge the AI Judge: Right or Wrong? · nearstarter";
+    ? `${proj.name}${sym}${scoreLabel ? ` · ${scoreLabel}/100` : ""} — Watch & Back on nearstarter`
+    : "Watch Builders Ship. Back Them Early. · nearstarter";
 
   const tier = proj?.aiJudgement?.verdictTier;
   const description = proj?.name
-    ? `${trackName ? `${trackName} · ` : ""}${tier ? `${tier}. ` : ""}Watch ${proj.name} on nearstarter and vote whether the AI Judge got it Right or Wrong.`
-    : "Watch NEAR Hackathon demos like TikTok and vote whether the AI Judge got each ship Right or Wrong.";
+    ? `${trackName ? `${trackName} · ` : ""}${tier ? `${tier}. ` : ""}Watch ${proj.name} ship on nearstarter, debate builders & backers, or back${sym} on NEAR.`
+    : "Watch live builder demos from 𝕏 like TikTok, rate AI scores, and back builders directly on NEAR.";
 
   const ogImageUrl = `https://nearstarter.online/og/${encodeURIComponent(decoded)}.png`;
 

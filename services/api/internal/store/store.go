@@ -54,6 +54,7 @@ type Store interface {
 	ListNearProjects(ctx context.Context, trackSlug, userID string, limit, offset int) ([]Project, int, error)
 	ListOwnedProjects(ctx context.Context, userID string, limit int) ([]Project, error)
 	AttachProjectToken(ctx context.Context, project *Project, ownerUserID, tokenAccount, tokenSymbol, tokenPoolID string, tokenLaunchID int64) (*Project, error)
+	HydrateUpdatesCount(ctx context.Context, projects []Project)
 }
 
 // SQLiteStore implements Store using database/sql backed by either pure-Go SQLite locally or native Cloudflare D1 in Workers.
@@ -652,12 +653,24 @@ func (s *SQLiteStore) ListComments(ctx context.Context, projectID, userID, sortB
 		orderSQL = `c.created_at DESC`
 	}
 
-	rows, err := s.db.QueryContext(ctx, `
+	const selectCols = `
 		SELECT c.id, c.project_id, COALESCE(c.parent_id, ''), c.user_id, c.author_handle, c.author_color,
+		       COALESCE(up.x_handle, ''), COALESCE(up.xp, 0),
+		       CASE
+		         WHEN pr.owner_user_id != '' AND (
+		           lower(c.user_id) = lower(pr.owner_user_id)
+		           OR (pr.owner_x_handle != '' AND lower(COALESCE(up.x_handle, '')) = lower(pr.owner_x_handle))
+		         ) THEN 1 ELSE 0
+		       END AS is_builder,
 		       c.user_verdict, c.user_verdict_direction, c.body, c.likes_count, c.replies_count, c.created_at,
 		       CASE WHEN cl.user_id IS NOT NULL THEN 1 ELSE 0 END AS liked_by_me
 		FROM comments c
+		JOIN projects pr ON pr.id = c.project_id
+		LEFT JOIN user_profiles up ON up.user_id = c.user_id
 		LEFT JOIN comment_likes cl ON cl.comment_id = c.id AND cl.user_id = ?
+	`
+
+	rows, err := s.db.QueryContext(ctx, selectCols+`
 		WHERE c.project_id = ? AND c.parent_id IS NULL
 		ORDER BY `+orderSQL+`
 		LIMIT ? OFFSET ?
@@ -671,11 +684,13 @@ func (s *SQLiteStore) ListComments(ctx context.Context, projectID, userID, sortB
 	var parentIDs []string
 	for rows.Next() {
 		var c Comment
-		var liked int
+		var isBuilder, liked int
 		if err := rows.Scan(&c.ID, &c.ProjectID, &c.ParentID, &c.UserID, &c.AuthorHandle, &c.AuthorColor,
+			&c.AuthorXHandle, &c.AuthorXP, &isBuilder,
 			&c.UserVerdict, &c.UserVerdictDirection, &c.Body, &c.LikesCount, &c.RepliesCount, &c.CreatedAt, &liked); err != nil {
 			return nil, 0, err
 		}
+		c.IsBuilder = isBuilder == 1
 		c.LikedByMe = liked == 1
 		c.Replies = []Comment{}
 		top = append(top, c)
@@ -694,12 +709,7 @@ func (s *SQLiteStore) ListComments(ctx context.Context, projectID, userID, sortB
 		for _, pid := range parentIDs {
 			args = append(args, pid)
 		}
-		rRows, err := s.db.QueryContext(ctx, `
-			SELECT c.id, c.project_id, COALESCE(c.parent_id, ''), c.user_id, c.author_handle, c.author_color,
-			       c.user_verdict, c.user_verdict_direction, c.body, c.likes_count, c.replies_count, c.created_at,
-			       CASE WHEN cl.user_id IS NOT NULL THEN 1 ELSE 0 END AS liked_by_me
-			FROM comments c
-			LEFT JOIN comment_likes cl ON cl.comment_id = c.id AND cl.user_id = ?
+		rRows, err := s.db.QueryContext(ctx, selectCols+`
 			WHERE c.parent_id IN (`+placeholders+`)
 			ORDER BY c.created_at ASC
 		`, args...)
@@ -708,9 +718,11 @@ func (s *SQLiteStore) ListComments(ctx context.Context, projectID, userID, sortB
 			byParent := make(map[string][]Comment)
 			for rRows.Next() {
 				var r Comment
-				var liked int
+				var isBuilder, liked int
 				if err := rRows.Scan(&r.ID, &r.ProjectID, &r.ParentID, &r.UserID, &r.AuthorHandle, &r.AuthorColor,
+					&r.AuthorXHandle, &r.AuthorXP, &isBuilder,
 					&r.UserVerdict, &r.UserVerdictDirection, &r.Body, &r.LikesCount, &r.RepliesCount, &r.CreatedAt, &liked); err == nil {
+					r.IsBuilder = isBuilder == 1
 					r.LikedByMe = liked == 1
 					byParent[r.ParentID] = append(byParent[r.ParentID], r)
 				}
@@ -732,6 +744,15 @@ func (s *SQLiteStore) ListComments(ctx context.Context, projectID, userID, sortB
 func (s *SQLiteStore) CreateComment(ctx context.Context, projectID, parentID, userID, handle, color, body string) (*Comment, error) {
 	var userVerdict, userVerdictDir string
 	_ = s.db.QueryRowContext(ctx, `SELECT verdict, direction FROM human_verdicts WHERE project_id = ? AND user_id = ?`, projectID, userID).Scan(&userVerdict, &userVerdictDir)
+
+	if parentID != "" {
+		var validParent string
+		if err := s.db.QueryRowContext(ctx, `SELECT COALESCE(parent_id, id) FROM comments WHERE id = ? AND project_id = ?`, parentID, projectID).Scan(&validParent); err == nil && validParent != "" {
+			parentID = validParent
+		} else {
+			parentID = ""
+		}
+	}
 
 	id := newID("cmt")
 	now := time.Now().UTC().Format(time.RFC3339)
@@ -770,21 +791,31 @@ func (s *SQLiteStore) CreateComment(ctx context.Context, projectID, parentID, us
 			last_active_date = ?
 	`, userID, handle, color, today, today)
 
+	var authorXHandle string
+	var authorXP int
+	var ownerID, ownerX string
+	_ = s.db.QueryRowContext(ctx, `SELECT COALESCE(x_handle, ''), COALESCE(xp, 0) FROM user_profiles WHERE user_id = ?`, userID).Scan(&authorXHandle, &authorXP)
+	_ = s.db.QueryRowContext(ctx, `SELECT COALESCE(owner_user_id, ''), COALESCE(owner_x_handle, '') FROM projects WHERE id = ?`, projectID).Scan(&ownerID, &ownerX)
+	isBuilder := ownerID != "" && (strings.EqualFold(userID, ownerID) || (ownerX != "" && strings.EqualFold(authorXHandle, ownerX)))
+
 	return &Comment{
-		ID:           id,
-		ProjectID:    projectID,
-		ParentID:     parentID,
-		UserID:       userID,
-		AuthorHandle: handle,
-		AuthorColor:  color,
+		ID:                   id,
+		ProjectID:            projectID,
+		ParentID:             parentID,
+		UserID:               userID,
+		AuthorHandle:         handle,
+		AuthorColor:          color,
+		AuthorXHandle:        authorXHandle,
+		AuthorXP:             authorXP,
+		IsBuilder:            isBuilder,
 		UserVerdict:          userVerdict,
 		UserVerdictDirection: userVerdictDir,
-		Body:         body,
-		LikesCount:   0,
-		RepliesCount: 0,
-		LikedByMe:    false,
-		CreatedAt:    now,
-		Replies:      []Comment{},
+		Body:                 body,
+		LikesCount:           0,
+		RepliesCount:         0,
+		LikedByMe:            false,
+		CreatedAt:            now,
+		Replies:              []Comment{},
 	}, nil
 }
 
@@ -1188,7 +1219,72 @@ func (s *SQLiteStore) GetOrCreateUserProfile(ctx context.Context, userID, handle
 	if totalChecked > 0 {
 		p.ConsensusMatch = math.Round((float64(matched)/float64(totalChecked))*1000) / 10
 	}
+	p.EarlyCallsCount = matched
+	p.ScoutScore = p.XP + matched*25 + p.StreakDays*10
 	return &p, nil
+}
+
+// HydrateUpdatesCount fills UpdatesCount on a slice of projects sharing the same root project slug.
+func (s *SQLiteStore) HydrateUpdatesCount(ctx context.Context, projects []Project) {
+	if len(projects) == 0 {
+		return
+	}
+	rootSet := make(map[string]struct{}, len(projects))
+	roots := make([]string, 0, len(projects))
+	for i := range projects {
+		rk := projects[i].ParentProjectSlug
+		if rk == "" {
+			rk = projects[i].Slug
+		}
+		if rk == "" {
+			continue
+		}
+		if _, ok := rootSet[rk]; !ok {
+			rootSet[rk] = struct{}{}
+			roots = append(roots, rk)
+		}
+	}
+	if len(roots) == 0 {
+		return
+	}
+	ph := strings.Repeat("?,", len(roots))
+	ph = ph[:len(ph)-1]
+	args := make([]any, 0, len(roots)*2)
+	for _, r := range roots {
+		args = append(args, r)
+	}
+	for _, r := range roots {
+		args = append(args, r)
+	}
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT CASE WHEN parent_project_slug != '' THEN parent_project_slug ELSE slug END AS rk, COUNT(*)
+		FROM projects
+		WHERE parent_project_slug IN (`+ph+`) OR slug IN (`+ph+`)
+		GROUP BY rk
+	`, args...)
+	if err != nil {
+		return
+	}
+	defer rows.Close()
+	counts := make(map[string]int, len(roots))
+	for rows.Next() {
+		var rk string
+		var cnt int
+		if err := rows.Scan(&rk, &cnt); err == nil {
+			counts[rk] = cnt
+		}
+	}
+	for i := range projects {
+		rk := projects[i].ParentProjectSlug
+		if rk == "" {
+			rk = projects[i].Slug
+		}
+		if c, ok := counts[rk]; ok && c > 0 {
+			projects[i].UpdatesCount = c
+		} else {
+			projects[i].UpdatesCount = 1
+		}
+	}
 }
 
 func (s *SQLiteStore) UpdateUserHandle(ctx context.Context, userID, handle, color string) (*UserProfile, error) {
